@@ -24,7 +24,7 @@ const API_URL = (
   (import.meta.env.DEV
     ? `http://${window.location.hostname}:5000`
     : window.location.origin)
-).replace(/\\/+$/, "");
+).replace(/\/+$/, "");
 
 const COD_ADVANCE = 99;
 const COD_DISCOUNT_RATE = 0.25;
@@ -157,7 +157,12 @@ const getProductId = (item) => {
   }
 
   return String(
-    raw || item?.product?._id || item?.product?.id || item?._id || item?.id || "",
+    raw ||
+      item?.product?._id ||
+      item?.product?.id ||
+      item?._id ||
+      item?.id ||
+      "",
   );
 };
 
@@ -213,7 +218,10 @@ function CheckoutProductImage({ item, alt }) {
 
   if (!imageSrc || failed) {
     return (
-      <div className="ax-checkout-image-fallback" aria-label="Product image unavailable">
+      <div
+        className="ax-checkout-image-fallback"
+        aria-label="Product image unavailable"
+      >
         <FaShoppingBag />
         <span>UNBOUND</span>
       </div>
