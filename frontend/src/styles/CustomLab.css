@@ -846,6 +846,124 @@
      place-items: center;
 }
 
+
+/* CUSTOM TEXT PERSONALISATION */
+.cl-custom-text-positioner {
+     position: absolute;
+     z-index: 6;
+     transform: translate(-50%, -50%);
+     max-width: 65%;
+     padding: 3px 6px;
+     line-height: 1.15;
+     text-align: center;
+     white-space: pre-wrap;
+     overflow-wrap: anywhere;
+     cursor: grab;
+     touch-action: none;
+     user-select: none;
+     text-shadow: 0 1px 3px rgba(0, 0, 0, .55);
+}
+
+.cl-custom-text-positioner:active {
+     cursor: grabbing;
+}
+
+.cl-text-editor {
+     margin-top: 22px;
+     padding-top: 18px;
+     border-top: 1px solid var(--cl-line);
+}
+
+.cl-text-input {
+     width: 100%;
+     min-height: 44px;
+     border: 1px solid rgba(255, 255, 255, .2);
+     background: #090a08;
+     color: #f5f5ef;
+     padding: 12px 13px;
+     outline: none;
+     font: 12px 'DM Sans', sans-serif;
+}
+
+.cl-text-input:focus {
+     border-color: var(--cl-lime);
+}
+
+.cl-text-input::placeholder {
+     color: #77796e;
+}
+
+.cl-font-options {
+     display: grid;
+     grid-template-columns: repeat(2, minmax(0, 1fr));
+     gap: 8px;
+}
+
+.cl-font-options button {
+     min-height: 37px;
+     border: 1px solid rgba(255, 255, 255, .18);
+     background: #090a08;
+     color: #aaa;
+     font-size: 9px;
+     font-weight: 800;
+     letter-spacing: .8px;
+     cursor: pointer;
+}
+
+.cl-font-options button.active {
+     border-color: var(--cl-lime);
+     color: var(--cl-lime);
+     background: rgba(200, 255, 0, .07);
+}
+
+.cl-text-colours {
+     display: flex;
+     flex-wrap: wrap;
+     gap: 13px;
+}
+
+.cl-text-colours button {
+     width: 27px;
+     height: 27px;
+     border-radius: 50%;
+     border: 2px solid rgba(255, 255, 255, .25);
+     background: var(--text-swatch);
+     cursor: pointer;
+     position: relative;
+}
+
+.cl-text-colours button.active::after {
+     content: '';
+     position: absolute;
+     inset: -5px;
+     border: 1px solid var(--cl-lime);
+     border-radius: 50%;
+}
+
+.cl-remove-text {
+     display: inline-flex;
+     align-items: center;
+     gap: 7px;
+     margin-top: 13px;
+     border: 0;
+     background: transparent;
+     color: var(--cl-lime) !important;
+     font-size: 9px;
+     font-weight: 800;
+     letter-spacing: .8px;
+     cursor: pointer;
+}
+
+@media (max-width: 560px) {
+     .cl-custom-text-positioner {
+          max-width: 70%;
+     }
+
+     .cl-font-options {
+          gap: 6px;
+     }
+}
+
 @media (max-width: 900px) {
      .custom-lab-page {
           padding-left: 20px;

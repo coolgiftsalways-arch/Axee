@@ -69,6 +69,9 @@ function HoodiePhotoPreview({
   artwork,
   artworkStyle,
   onArtworkPointerDown,
+  customText,
+  textStyle,
+  onTextPointerDown,
 }) {
   const [imageFailed, setImageFailed] = useState(false);
   const imageSrc = side === "front" ? colour.front : colour.back;
@@ -114,6 +117,24 @@ function HoodiePhotoPreview({
               />
             </div>
           )}
+          {customText.trim() && (
+            <div
+              className="cl-custom-text-positioner"
+              style={{
+                left: `${textStyle.x}%`,
+                top: `${textStyle.y}%`,
+                color: textStyle.color,
+                fontFamily: textStyle.fontFamily,
+                fontSize: `${textStyle.fontSize}px`,
+                fontWeight: textStyle.fontWeight,
+                letterSpacing: `${textStyle.letterSpacing}px`,
+              }}
+              onPointerDown={onTextPointerDown}
+              title="Drag your text to reposition it"
+            >
+              {customText}
+            </div>
+          )}
         </div>
       ) : (
         <div className="cl-image-missing">
@@ -150,6 +171,16 @@ export default function CustomLab() {
   const [artwork, setArtwork] = useState("");
   const [artworkName, setArtworkName] = useState("");
   const [artworkStyle, setArtworkStyle] = useState({ x: 50, y: 49, scale: 22 });
+  const [customText, setCustomText] = useState("");
+  const [textStyle, setTextStyle] = useState({
+    x: 50,
+    y: 68,
+    fontSize: 24,
+    color: "#ffffff",
+    fontFamily: "Arial, sans-serif",
+    fontWeight: 700,
+    letterSpacing: 1,
+  });
   const [notice, setNotice] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [isSaving, setIsSaving] = useState(false);
@@ -211,6 +242,39 @@ export default function CustomLab() {
     window.addEventListener("pointerup", stop);
   };
 
+  const handleTextPointerDown = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const initial = { ...textStyle };
+    const stage = event.currentTarget.parentElement;
+    const rect = stage.getBoundingClientRect();
+
+    const move = (moveEvent) => {
+      const deltaX = ((moveEvent.clientX - startX) / rect.width) * 100;
+      const deltaY = ((moveEvent.clientY - startY) / rect.height) * 100;
+      setTextStyle((current) => ({
+        ...current,
+        x: Math.max(15, Math.min(85, initial.x + deltaX)),
+        y: Math.max(12, Math.min(88, initial.y + deltaY)),
+      }));
+    };
+
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+    };
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  };
+
+  const removeCustomText = () => {
+    setCustomText("");
+    setNotice("Custom text removed.");
+  };
+
   const removeArtwork = () => {
     setArtwork("");
     setArtworkName("");
@@ -221,14 +285,16 @@ export default function CustomLab() {
   const handleSaveDesign = async () => {
     if (isSaving) return;
 
-    if (!artwork) {
-      setNotice("Please upload your artwork before adding the hoodie to cart.");
+    if (!artwork && !customText.trim()) {
+      setNotice("Upload artwork or enter custom text before adding to cart.");
       return;
     }
 
     try {
       setIsSaving(true);
-      setNotice("Uploading your artwork...");
+      setNotice(
+        artwork ? "Uploading your artwork..." : "Saving your custom text...",
+      );
 
       // Keep the same cart ID used by the existing Cart page.
       let cartId = localStorage.getItem("axiee-cart-id");
@@ -238,37 +304,47 @@ export default function CustomLab() {
         localStorage.setItem("axiee-cart-id", cartId);
       }
 
-      // Convert the preview data URL back into a real image file.
-      const artworkResponse = await fetch(artwork);
-      const artworkBlob = await artworkResponse.blob();
-      const mimeType = artworkBlob.type || "image/png";
-      const extension =
-        mimeType === "image/jpeg"
-          ? ".jpg"
-          : mimeType === "image/webp"
-            ? ".webp"
-            : ".png";
-      const safeArtworkName = artworkName || `unbound-artwork${extension}`;
-      const artworkFile = new File([artworkBlob], safeArtworkName, {
-        type: mimeType,
-      });
+      let uploadedArtworkUrl = "";
+      let uploadedArtworkName = "";
 
-      // Upload artwork to backend filesystem.
-      const formData = new FormData();
-      formData.append("artwork", artworkFile);
+      // Upload artwork only when the customer selected an image.
+      if (artwork) {
+        const artworkResponse = await fetch(artwork);
+        const artworkBlob = await artworkResponse.blob();
+        const mimeType = artworkBlob.type || "image/png";
+        const extension =
+          mimeType === "image/jpeg"
+            ? ".jpg"
+            : mimeType === "image/webp"
+              ? ".webp"
+              : ".png";
+        const safeArtworkName = artworkName || `unbound-artwork${extension}`;
+        const artworkFile = new File([artworkBlob], safeArtworkName, {
+          type: mimeType,
+        });
+        const formData = new FormData();
+        formData.append("artwork", artworkFile);
 
-      const uploadResponse = await fetch(`${API_URL}/api/cart/upload-design`, {
-        method: "POST",
-        body: formData,
-      });
-
-      const uploadData = await uploadResponse.json().catch(() => ({}));
-
-      if (!uploadResponse.ok || !uploadData.success || !uploadData.artworkUrl) {
-        throw new Error(uploadData.message || "Artwork upload failed.");
+        const uploadResponse = await fetch(
+          `${API_URL}/api/cart/upload-design`,
+          {
+            method: "POST",
+            body: formData,
+          },
+        );
+        const uploadData = await uploadResponse.json().catch(() => ({}));
+        if (
+          !uploadResponse.ok ||
+          !uploadData.success ||
+          !uploadData.artworkUrl
+        ) {
+          throw new Error(uploadData.message || "Artwork upload failed.");
+        }
+        uploadedArtworkUrl = uploadData.artworkUrl;
+        uploadedArtworkName = uploadData.artworkName || safeArtworkName;
       }
 
-      // Store only the permanent artwork URL in MongoDB, never the Base64 preview.
+      // Save the permanent image URL and editable text settings with the cart item.
       const customDesign = {
         isCustom: true,
         colourId: colour.id,
@@ -276,14 +352,24 @@ export default function CustomLab() {
         colourHex: colour.value,
         frontImage: colour.front,
         backImage: colour.back,
-        artworkUrl: uploadData.artworkUrl,
-        artworkName: uploadData.artworkName || safeArtworkName,
+        artworkUrl: uploadedArtworkUrl,
+        artworkName: uploadedArtworkName,
         artworkPosition: {
           x: Number(artworkStyle.x),
           y: Number(artworkStyle.y),
           scale: Number(artworkStyle.scale),
         },
         previewSide: side,
+        customText: {
+          value: customText.trim(),
+          x: Number(textStyle.x),
+          y: Number(textStyle.y),
+          fontSize: Number(textStyle.fontSize),
+          color: textStyle.color,
+          fontFamily: textStyle.fontFamily,
+          fontWeight: Number(textStyle.fontWeight),
+          letterSpacing: Number(textStyle.letterSpacing),
+        },
       };
 
       setNotice("Saving your custom hoodie to cart...");
@@ -394,6 +480,9 @@ export default function CustomLab() {
               artwork={artwork}
               artworkStyle={artworkStyle}
               onArtworkPointerDown={handleArtworkPointerDown}
+              customText={customText}
+              textStyle={textStyle}
+              onTextPointerDown={handleTextPointerDown}
             />
           </div>
 
@@ -415,14 +504,17 @@ export default function CustomLab() {
               </button>
             </div>
             <span className="cl-drag-hint">
-              {artwork
-                ? "DRAG YOUR DESIGN TO POSITION"
-                : "UPLOAD ARTWORK TO PREVIEW"}
+              {artwork || customText
+                ? "DRAG IMAGE OR TEXT TO POSITION"
+                : "UPLOAD ARTWORK OR ADD TEXT"}
             </span>
             <button
               type="button"
               className="cl-reset"
-              onClick={() => setArtworkStyle({ x: 50, y: 49, scale: 22 })}
+              onClick={() => {
+                setArtworkStyle({ x: 50, y: 49, scale: 22 });
+                setTextStyle((current) => ({ ...current, x: 50, y: 68 }));
+              }}
             >
               <RotateCw size={14} /> RESET
             </button>
@@ -608,9 +700,136 @@ export default function CustomLab() {
               </div>
             )}
 
+            <div className="cl-text-editor">
+              <div className="cl-field-label">
+                <span>ADD CUSTOM TEXT</span>
+                <small>{customText.length}/40</small>
+              </div>
+              <input
+                className="cl-text-input"
+                type="text"
+                maxLength={40}
+                value={customText}
+                onChange={(event) => setCustomText(event.target.value)}
+                placeholder="Type a name, quote or initials..."
+                aria-label="Custom hoodie text"
+              />
+
+              <div className="cl-field-label">
+                <span>FONT STYLE</span>
+              </div>
+              <div className="cl-font-options">
+                {[
+                  {
+                    label: "CLASSIC",
+                    family: "Georgia, serif",
+                    weight: 500,
+                    spacing: 0,
+                  },
+                  {
+                    label: "BOLD",
+                    family: "Arial, sans-serif",
+                    weight: 800,
+                    spacing: 1,
+                  },
+                  {
+                    label: "MINIMAL",
+                    family: "'DM Sans', sans-serif",
+                    weight: 400,
+                    spacing: 2,
+                  },
+                  {
+                    label: "EDITORIAL",
+                    family: "'Playfair Display', Georgia, serif",
+                    weight: 600,
+                    spacing: 0,
+                  },
+                ].map((font) => (
+                  <button
+                    type="button"
+                    key={font.label}
+                    className={
+                      textStyle.fontFamily === font.family ? "active" : ""
+                    }
+                    onClick={() =>
+                      setTextStyle((current) => ({
+                        ...current,
+                        fontFamily: font.family,
+                        fontWeight: font.weight,
+                        letterSpacing: font.spacing,
+                      }))
+                    }
+                  >
+                    {font.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="cl-field-label">
+                <span>TEXT COLOUR</span>
+                <strong>{textStyle.color.toUpperCase()}</strong>
+              </div>
+              <div className="cl-text-colours">
+                {[
+                  "#ffffff",
+                  "#111111",
+                  "#c8ff00",
+                  "#c0c0c0",
+                  "#d6ad65",
+                  "#641b2a",
+                ].map((hex) => (
+                  <button
+                    type="button"
+                    key={hex}
+                    aria-label={`Text colour ${hex}`}
+                    title={hex}
+                    className={textStyle.color === hex ? "active" : ""}
+                    style={{ "--text-swatch": hex }}
+                    onClick={() =>
+                      setTextStyle((current) => ({ ...current, color: hex }))
+                    }
+                  />
+                ))}
+              </div>
+
+              <div className="cl-field-label">
+                <span>TEXT SIZE</span>
+                <strong>{textStyle.fontSize}px</strong>
+              </div>
+              <div className="cl-range-row">
+                <Minus size={14} />
+                <input
+                  type="range"
+                  min="12"
+                  max="48"
+                  value={textStyle.fontSize}
+                  onChange={(event) =>
+                    setTextStyle((current) => ({
+                      ...current,
+                      fontSize: Number(event.target.value),
+                    }))
+                  }
+                />
+                <Plus size={14} />
+              </div>
+              {customText && (
+                <button
+                  type="button"
+                  className="cl-remove-text"
+                  onClick={removeCustomText}
+                >
+                  <Trash2 size={14} /> REMOVE CUSTOM TEXT
+                </button>
+              )}
+              <p className="cl-upload-note">
+                Drag your text directly on the hoodie preview to position it.
+                You can use text and an uploaded image together.
+              </p>
+            </div>
+
             <p className="cl-upload-note">
-              Transparent PNG artwork gives the cleanest print preview. You can
-              drag your design on the hoodie.
+              Transparent PNG artwork gives the cleanest image preview. You can
+              combine it with your custom text.
             </p>
           </section>
 
