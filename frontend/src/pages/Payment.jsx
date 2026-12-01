@@ -11,9 +11,13 @@ import {
   FaCreditCard,
 } from "react-icons/fa";
 
+// In production, use the current website origin when the frontend and
+// backend are deployed on the same domain. For local development, use port 5000.
+// If your backend is hosted on a separate domain, set VITE_API_URL to that domain.
 const API_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000"
-).replace(/\/$/, "");
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD ? window.location.origin : "http://localhost:5000")
+).replace(/\/+$/, "");
 
 const loadRazorpayScript = () => {
   return new Promise((resolve) => {
