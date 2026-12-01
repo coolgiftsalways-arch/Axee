@@ -21,7 +21,9 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-const TEST_COUPON = "RAZORPAY99";
+const COD_ADVANCE = 99;
+const COD_DISCOUNT_RATE = 0.25;
+const PREPAID_DISCOUNT_RATE = 0.4;
 
 // Resolve image URLs from the correct server.
 // Custom Lab mockups live in frontend/public/Img, while uploaded
@@ -67,9 +69,6 @@ export default function Checkout() {
   const [cartError, setCartError] = useState("");
 
   const [cartItems, setCartItems] = useState([]);
-
-  const [couponCode, setCouponCode] = useState("");
-  const [couponApplied, setCouponApplied] = useState(false);
 
   const [formData, setFormData] = useState({
     fullName: "",
@@ -191,27 +190,20 @@ export default function Checkout() {
 
   const originalTotal = subtotal + shipping + tax;
 
-  const discount = couponApplied
-    ? Math.round(originalTotal * 0.99 * 100) / 100
-    : 0;
+  // Online payment: 40% off. COD: 25% off + ₹99 advance.
+  const discountRate =
+    formData.paymentMethod === "cod"
+      ? COD_DISCOUNT_RATE
+      : PREPAID_DISCOUNT_RATE;
 
-  const total = Math.max(1, Math.round((originalTotal - discount) * 100) / 100);
+  const discount = Math.round(originalTotal * discountRate * 100) / 100;
+  const total = Math.max(0, Math.round((originalTotal - discount) * 100) / 100);
 
-  // =====================================================
-  // APPLY COUPON
-  // =====================================================
-
-  const applyCoupon = () => {
-    const code = couponCode.trim().toUpperCase();
-
-    if (code === TEST_COUPON) {
-      setCouponApplied(true);
-      alert("Coupon applied! 99% discount.");
-    } else {
-      setCouponApplied(false);
-      alert("Invalid coupon code.");
-    }
-  };
+  const codAdvance =
+    formData.paymentMethod === "cod" ? Math.min(COD_ADVANCE, total) : 0;
+  const codBalance = Math.max(0, Math.round((total - codAdvance) * 100) / 100);
+  const amountPayableNow =
+    formData.paymentMethod === "cod" ? codAdvance : total;
 
   // =====================================================
   // CREATE ORDER ITEMS
@@ -306,6 +298,15 @@ export default function Checkout() {
 
     totalPrice: total,
     total,
+    discount,
+    discountPercentage: discountRate * 100,
+    originalTotal,
+    codAdvance: formData.paymentMethod === "cod" ? codAdvance : 0,
+    codBalance: formData.paymentMethod === "cod" ? codBalance : 0,
+    amountPaidNow: amountPayableNow,
+    amountDueAtDelivery: formData.paymentMethod === "cod" ? codBalance : 0,
+    paymentStatus:
+      formData.paymentMethod === "cod" ? "advance_pending" : "pending",
   });
 
   // =====================================================
@@ -410,35 +411,23 @@ export default function Checkout() {
       // =================================================
 
       if (formData.paymentMethod === "cod") {
-        const response = await axios.post(`${API_URL}/api/orders`, orderData);
+        // Collect the ₹99 advance through the payment page first.
+        // The order should only be created after payment succeeds.
+        const codPaymentData = {
+          ...orderData,
+          paymentMethod: "cod",
+          paymentIntent: "cod_advance",
+          paymentAmount: codAdvance,
+          amountPaidNow: codAdvance,
+          amountDueAtDelivery: codBalance,
+          codAdvance,
+          codBalance,
+          discountPercentage: 25,
+        };
 
-        console.log("COD ORDER CREATED:", response.data);
-
-        if (response.data?._id) {
-          localStorage.setItem("orderId", response.data._id);
-        }
-
-        // Backend should clear the MongoDB cart after
-        // successful order creation.
-
-        setCartItems([]);
-
-        window.dispatchEvent(
-          new CustomEvent("cartUpdated", {
-            detail: {
-              cleared: true,
-              count: 0,
-              cartCount: 0,
-            },
-          }),
-        );
-
-        localStorage.removeItem("checkoutData");
-        localStorage.removeItem("pendingOrder");
-
-        alert("Order placed successfully!");
-
-        navigate("/order-success");
+        localStorage.setItem("pendingOrder", JSON.stringify(codPaymentData));
+        localStorage.setItem("checkoutPaymentMode", "cod_advance");
+        navigate("/payment");
         return;
       }
 
@@ -447,8 +436,21 @@ export default function Checkout() {
       // =================================================
 
       if (formData.paymentMethod === "razorpay") {
-        localStorage.setItem("pendingOrder", JSON.stringify(orderData));
+        const prepaidPaymentData = {
+          ...orderData,
+          paymentMethod: "razorpay",
+          paymentIntent: "full_payment",
+          paymentAmount: total,
+          amountPaidNow: total,
+          amountDueAtDelivery: 0,
+          discountPercentage: 40,
+        };
 
+        localStorage.setItem(
+          "pendingOrder",
+          JSON.stringify(prepaidPaymentData),
+        );
+        localStorage.setItem("checkoutPaymentMode", "full_payment");
         navigate("/payment");
         return;
       }
@@ -754,9 +756,9 @@ export default function Checkout() {
                   </span>
 
                   <span className="ax-checkout-payment-copy">
-                    <strong>ONLINE PAYMENT</strong>
+                    <strong>PAY ONLINE — SAVE 40%</strong>
 
-                    <small>UPI, Cards, Net Banking & Wallets</small>
+                    <small>Pay in full now · UPI, Cards & Net Banking</small>
                   </span>
                 </button>
 
@@ -776,11 +778,51 @@ export default function Checkout() {
                   </span>
 
                   <span className="ax-checkout-payment-copy">
-                    <strong>CASH ON DELIVERY</strong>
+                    <strong>CASH ON DELIVERY — SAVE 25%</strong>
 
-                    <small>Pay when your order arrives</small>
+                    <small>Pay ₹99 now to confirm · balance on delivery</small>
                   </span>
                 </button>
+              </div>
+
+              <div
+                style={{
+                  marginTop: "14px",
+                  padding: "14px 16px",
+                  border: "1px solid rgba(207,255,36,0.28)",
+                  borderRadius: "10px",
+                  background: "rgba(207,255,36,0.055)",
+                  color: "#fff",
+                  fontSize: "12px",
+                  lineHeight: 1.65,
+                }}
+              >
+                {formData.paymentMethod === "cod" ? (
+                  <>
+                    <strong style={{ color: "#cfff24" }}>
+                      CASH ON DELIVERY · 25% OFF
+                    </strong>
+                    <div>
+                      Pay ₹{codAdvance.toLocaleString("en-IN")} online now as
+                      your order-confirmation advance.
+                    </div>
+                    <div>
+                      Remaining ₹{codBalance.toLocaleString("en-IN")} is payable
+                      when delivered.
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <strong style={{ color: "#cfff24" }}>
+                      FULL ONLINE PAYMENT · 40% OFF
+                    </strong>
+                    <div>
+                      Pay ₹{total.toLocaleString("en-IN")} now and enjoy the
+                      maximum discount.
+                    </div>
+                    <div>No amount will be due at delivery.</div>
+                  </>
+                )}
               </div>
 
               {/* DELIVERY ESTIMATE */}
@@ -828,8 +870,8 @@ export default function Checkout() {
               {loading
                 ? "PROCESSING..."
                 : formData.paymentMethod === "cod"
-                  ? "PLACE ORDER"
-                  : "CONTINUE TO PAYMENT"}
+                  ? `PAY ₹${codAdvance.toLocaleString("en-IN")} ADVANCE`
+                  : "PAY NOW & SAVE 40%"}
 
               <FaChevronRight />
             </button>
@@ -910,61 +952,6 @@ export default function Checkout() {
                 })}
               </div>
 
-              {/* COUPON */}
-
-              <div style={{ padding: "16px 24px" }}>
-                <label
-                  style={{
-                    display: "block",
-                    marginBottom: "10px",
-                    color: "rgba(255,255,255,0.5)",
-                    fontSize: "9px",
-                    letterSpacing: "0.15em",
-                  }}
-                >
-                  <FaTag style={{ marginRight: "7px" }} />
-                  PROMO CODE
-                </label>
-
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <input
-                    type="text"
-                    value={couponCode}
-                    onChange={(e) => setCouponCode(e.target.value)}
-                    placeholder="Enter coupon"
-                    disabled={couponApplied}
-                    style={{
-                      width: "100%",
-                      minWidth: 0,
-                      height: "42px",
-                      padding: "0 12px",
-                      border: "1px solid rgba(255,255,255,0.15)",
-                      borderRadius: "8px",
-                      background: "#090909",
-                      color: "#fff",
-                    }}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={applyCoupon}
-                    disabled={couponApplied || !couponCode.trim()}
-                    style={{
-                      padding: "0 14px",
-                      border: "1px solid #cfff24",
-                      borderRadius: "8px",
-                      background: couponApplied ? "#cfff24" : "transparent",
-                      color: couponApplied ? "#030303" : "#cfff24",
-                      fontSize: "9px",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {couponApplied ? "APPLIED" : "APPLY"}
-                  </button>
-                </div>
-              </div>
-
               {/* PRICE DETAILS */}
 
               <div className="ax-checkout-price-lines">
@@ -990,18 +977,36 @@ export default function Checkout() {
                   <strong>₹{tax.toLocaleString("en-IN")}</strong>
                 </div>
 
-                {couponApplied && (
-                  <div>
-                    <span>DISCOUNT (99%)</span>
+                <div>
+                  <span>
+                    {formData.paymentMethod === "cod"
+                      ? "COD DISCOUNT (25%)"
+                      : "PREPAID DISCOUNT (40%)"}
+                  </span>
+                  <strong style={{ color: "#cfff24" }}>
+                    -₹{discount.toLocaleString("en-IN")}
+                  </strong>
+                </div>
 
-                    <strong style={{ color: "#cfff24" }}>
-                      -₹{discount.toLocaleString("en-IN")}
-                    </strong>
-                  </div>
+                {formData.paymentMethod === "cod" && (
+                  <>
+                    <div>
+                      <span>PAY NOW (COD ADVANCE)</span>
+                      <strong>₹{codAdvance.toLocaleString("en-IN")}</strong>
+                    </div>
+                    <div>
+                      <span>DUE ON DELIVERY</span>
+                      <strong>₹{codBalance.toLocaleString("en-IN")}</strong>
+                    </div>
+                  </>
                 )}
 
                 <div className="ax-checkout-total">
-                  <span>TOTAL</span>
+                  <span>
+                    {formData.paymentMethod === "cod"
+                      ? "DISCOUNTED TOTAL"
+                      : "PAYABLE TOTAL"}
+                  </span>
 
                   <div>
                     <small>INR</small>
@@ -1022,8 +1027,8 @@ export default function Checkout() {
                 {loading
                   ? "PROCESSING..."
                   : formData.paymentMethod === "cod"
-                    ? "PLACE ORDER"
-                    : "CONTINUE TO PAYMENT"}
+                    ? `PAY ₹${codAdvance.toLocaleString("en-IN")} ADVANCE`
+                    : "PAY NOW & SAVE 40%"}
 
                 <FaChevronRight />
               </button>

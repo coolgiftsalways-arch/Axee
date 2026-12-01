@@ -2,11 +2,18 @@ import express from "express";
 import crypto from "node:crypto";
 import Razorpay from "razorpay";
 import Order from "../models/Order.js";
+import { sendOrderEmails } from "../utils/orderEmail.js";
 
 const router = express.Router();
 
 /* =========================================================
-   CREATE RAZORPAY INSTANCE
+   PAYMENT CONFIGURATION
+========================================================= */
+
+const COD_ADVANCE = 99;
+
+/* =========================================================
+   RAZORPAY INSTANCE
 ========================================================= */
 
 const getRazorpay = () => {
@@ -14,9 +21,7 @@ const getRazorpay = () => {
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
 
   if (!keyId || !keySecret) {
-    throw new Error(
-      "Razorpay credentials are not configured",
-    );
+    throw new Error("Razorpay credentials are not configured.");
   }
 
   return new Razorpay({
@@ -26,7 +31,7 @@ const getRazorpay = () => {
 };
 
 /* =========================================================
-   PUBLIC RAZORPAY KEY
+   GET RAZORPAY KEY
    GET /api/payments/key
 ========================================================= */
 
@@ -36,8 +41,7 @@ router.get("/key", (req, res) => {
   if (!key) {
     return res.status(500).json({
       success: false,
-      message:
-        "Razorpay Key ID is not configured",
+      message: "Razorpay Key ID is not configured.",
     });
   }
 
@@ -48,345 +52,419 @@ router.get("/key", (req, res) => {
 });
 
 /* =========================================================
-   CREATE RAZORPAY ORDER
-   POST /api/payments/create-order
+   GET EXPECTED PAYMENT AMOUNT
 ========================================================= */
 
-router.post(
-  "/create-order",
-  async (req, res) => {
-    try {
-      const {
-        amount,
-        receipt,
-        notes = {},
-      } = req.body;
+const getExpectedPayment = (order) => {
+  if (order.paymentIntent === "cod_advance") {
+    if (order.paymentMethod !== "cod") {
+      throw new Error("Invalid COD payment configuration.");
+    }
 
-      const internalOrderId = String(notes?.internalOrderId || "");
-      if (!internalOrderId) {
-        return res.status(400).json({ success: false, message: "Internal order ID required." });
-      }
-      const internalOrder = await Order.findById(internalOrderId);
-      if (!internalOrder || internalOrder.paymentMethod === "cod" || internalOrder.orderStatus !== "pending_payment") {
-        return res.status(400).json({ success: false, message: "Invalid or completed online order." });
-      }
-      const numericAmount = Number(internalOrder.total);
-      if (Math.abs(Number(amount) - numericAmount) > 0.001) {
-        return res.status(400).json({ success: false, message: "Payment amount does not match order total." });
-      }
+    const advance = Number(order.codAdvance || COD_ADVANCE);
 
-      /* ===============================================
-         VALIDATE AMOUNT
-      =============================================== */
+    if (advance !== COD_ADVANCE) {
+      throw new Error("Invalid COD advance amount.");
+    }
 
-      if (
-        !Number.isFinite(
-          numericAmount,
-        ) ||
-        numericAmount <= 0
-      ) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Valid payment amount is required",
-        });
-      }
+    if (Number(order.total) <= advance) {
+      throw new Error("Order total must be greater than the COD advance.");
+    }
 
-      /* ===============================================
-         DEBUG ENVIRONMENT
-         DO NOT PRINT SECRET
-      =============================================== */
+    return advance;
+  }
 
-      console.log(
-        "💳 Razorpay create order request:",
-        {
-          amount:
-            numericAmount,
-          amountInPaise:
-            Math.round(
-              numericAmount * 100,
-            ),
-          keyId:
-            process.env
-              .RAZORPAY_KEY_ID,
-          secretConfigured:
-            Boolean(
-              process.env
-                .RAZORPAY_KEY_SECRET,
-            ),
-        },
-      );
+  if (order.paymentIntent === "full_payment") {
+    if (order.paymentMethod === "cod") {
+      throw new Error("Invalid prepaid payment configuration.");
+    }
 
-      /* ===============================================
-         RAZORPAY INSTANCE
-      =============================================== */
+    return Number(order.total);
+  }
 
-      const razorpay =
-        getRazorpay();
+  throw new Error("Invalid payment intent.");
+};
 
-      /* ===============================================
-         CREATE ORDER
-      =============================================== */
+/* =========================================================
+   CREATE RAZORPAY ORDER
 
-      const orderOptions = {
-        amount:
-          Math.round(
-            numericAmount * 100,
-          ),
+   POST /api/payments/create-order
 
-        currency:
-          "INR",
+   COD:
+   Razorpay amount = ₹99
 
-        receipt:
-          String(
-            internalOrder.orderNumber ||
-              `axiee_${Date.now()}`,
-          ).slice(0, 40),
+   PREPAID:
+   Razorpay amount = complete discounted total
+========================================================= */
 
-        notes: { internalOrderId: String(internalOrder._id), orderNumber: internalOrder.orderNumber },
-      };
+router.post("/create-order", async (req, res) => {
+  try {
+    const { amount, receipt, notes = {} } = req.body || {};
 
-      console.log(
-        "📦 Razorpay order options:",
-        orderOptions,
-      );
+    /* ===============================================
+       INTERNAL ORDER VALIDATION
+    =============================================== */
 
-      const razorpayOrder =
-        await razorpay.orders.create(
-          orderOptions,
-        );
+    const internalOrderId = String(notes?.internalOrderId || "");
 
-      internalOrder.razorpayOrderId = razorpayOrder.id;
-      await internalOrder.save();
-
-      console.log(
-        "✅ Razorpay order created:",
-        {
-          id:
-            razorpayOrder.id,
-          amount:
-            razorpayOrder.amount,
-          currency:
-            razorpayOrder.currency,
-          status:
-            razorpayOrder.status,
-        },
-      );
-
-      return res.status(200).json({
-        success: true,
-        order:
-          razorpayOrder,
-      });
-    } catch (error) {
-      /* ===============================================
-         FULL DEBUG ERROR
-      =============================================== */
-
-      console.error(
-        "❌ RAZORPAY CREATE ORDER ERROR:",
-        error,
-      );
-
-      console.error(
-        "❌ Razorpay status code:",
-        error?.statusCode,
-      );
-
-      console.error(
-        "❌ Razorpay error object:",
-        error?.error,
-      );
-
-      console.error(
-        "❌ Razorpay description:",
-        error?.error
-          ?.description,
-      );
-
-      return res.status(
-        error?.statusCode ||
-          500,
-      ).json({
+    if (!internalOrderId) {
+      return res.status(400).json({
         success: false,
-
-        message:
-          error?.error
-            ?.description ||
-          error?.message ||
-          "Could not create Razorpay order",
-
-        code:
-          error?.error?.code ||
-          null,
-
-        field:
-          error?.error?.field ||
-          null,
-
-        reason:
-          error?.error?.reason ||
-          null,
+        message: "Internal order ID is required.",
       });
     }
-  },
-);
+
+    const internalOrder = await Order.findById(internalOrderId);
+
+    if (!internalOrder) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found.",
+      });
+    }
+
+    if (internalOrder.orderStatus !== "pending_payment") {
+      return res.status(400).json({
+        success: false,
+        message: "Order is not awaiting payment.",
+      });
+    }
+
+    if (internalOrder.paymentStatus !== "pending") {
+      return res.status(400).json({
+        success: false,
+        message: "This order has already been paid.",
+      });
+    }
+
+    /* ===============================================
+       DETERMINE SERVER-SIDE AMOUNT
+    =============================================== */
+
+    const expectedAmount = getExpectedPayment(internalOrder);
+
+    if (!Number.isFinite(expectedAmount) || expectedAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid payment amount.",
+      });
+    }
+
+    if (
+      !Number.isFinite(Number(amount)) ||
+      Math.round(Number(amount) * 100) !== Math.round(expectedAmount * 100)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Payment amount does not match the order.",
+      });
+    }
+
+    /* ===============================================
+       RAZORPAY INSTANCE
+    =============================================== */
+
+    const razorpay = getRazorpay();
+
+    /* ===============================================
+       CREATE RAZORPAY ORDER
+    =============================================== */
+
+    const razorpayOrder = await razorpay.orders.create({
+      amount: Math.round(expectedAmount * 100),
+
+      currency: "INR",
+
+      receipt: String(
+        receipt || internalOrder.orderNumber || `unbound_${Date.now()}`,
+      ).slice(0, 40),
+
+      notes: {
+        internalOrderId: String(internalOrder._id),
+
+        orderNumber: String(internalOrder.orderNumber || ""),
+
+        paymentIntent: String(internalOrder.paymentIntent || ""),
+      },
+    });
+
+    /* ===============================================
+       SAVE RAZORPAY ORDER ID
+    =============================================== */
+
+    internalOrder.razorpayOrderId = razorpayOrder.id;
+
+    await internalOrder.save();
+
+    console.log("RAZORPAY ORDER CREATED:", {
+      razorpayOrderId: razorpayOrder.id,
+      internalOrderId: internalOrder._id,
+      amount: expectedAmount,
+      paymentIntent: internalOrder.paymentIntent,
+    });
+
+    return res.status(200).json({
+      success: true,
+
+      order: razorpayOrder,
+
+      amount: expectedAmount,
+
+      internalOrderId: internalOrder._id,
+    });
+  } catch (error) {
+    console.error("RAZORPAY CREATE ORDER ERROR:", error);
+
+    return res.status(error?.statusCode || 500).json({
+      success: false,
+
+      message:
+        error?.error?.description ||
+        error?.message ||
+        "Could not create Razorpay order.",
+    });
+  }
+});
 
 /* =========================================================
    VERIFY RAZORPAY PAYMENT
+
    POST /api/payments/verify
+
+   COD:
+   Mark advance as paid.
+   Keep remaining balance due on delivery.
+
+   PREPAID:
+   Mark full payment as paid.
 ========================================================= */
 
-router.post(
-  "/verify",
-  async (req, res) => {
-    try {
-      const {
-        razorpay_order_id,
-        razorpay_payment_id,
-        razorpay_signature,
-      } = req.body;
+router.post("/verify", async (req, res) => {
+  try {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } =
+      req.body || {};
 
-      /* ===============================================
-         VALIDATION
-      =============================================== */
+    /* ===============================================
+       VALIDATION
+    =============================================== */
 
-      if (
-        !razorpay_order_id ||
-        !razorpay_payment_id ||
-        !razorpay_signature
-      ) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Payment verification data is incomplete",
-        });
-      }
-
-      if (
-        !process.env
-          .RAZORPAY_KEY_SECRET
-      ) {
-        return res.status(500).json({
-          success: false,
-          message:
-            "Razorpay secret is not configured",
-        });
-      }
-
-      /* ===============================================
-         CREATE SIGNATURE
-      =============================================== */
-
-      const body =
-        `${razorpay_order_id}|${razorpay_payment_id}`;
-
-      const expectedSignature =
-        crypto
-          .createHmac(
-            "sha256",
-            process.env
-              .RAZORPAY_KEY_SECRET,
-          )
-          .update(body)
-          .digest("hex");
-
-      /* ===============================================
-         SAFE SIGNATURE COMPARISON
-      =============================================== */
-
-      const expectedBuffer =
-        Buffer.from(
-          expectedSignature,
-          "utf8",
-        );
-
-      const receivedBuffer =
-        Buffer.from(
-          String(
-            razorpay_signature,
-          ),
-          "utf8",
-        );
-
-      if (
-        expectedBuffer.length !==
-        receivedBuffer.length
-      ) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Invalid Razorpay payment signature",
-        });
-      }
-
-      const isValid =
-        crypto.timingSafeEqual(
-          expectedBuffer,
-          receivedBuffer,
-        );
-
-      if (!isValid) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Invalid Razorpay payment signature",
-        });
-      }
-
-      // Confirm the gateway payment belongs to the saved order and is fully paid.
-      const internalOrder = await Order.findOne({ razorpayOrderId: razorpay_order_id });
-      if (!internalOrder || internalOrder.paymentMethod === "cod") {
-        return res.status(400).json({ success: false, message: "Payment is not linked to a valid order." });
-      }
-      const razorpay = getRazorpay();
-      const gatewayPayment = await razorpay.payments.fetch(razorpay_payment_id);
-      if (gatewayPayment.order_id !== razorpay_order_id || gatewayPayment.status !== "captured" || gatewayPayment.currency !== "INR" || Number(gatewayPayment.amount) !== Math.round(Number(internalOrder.total) * 100)) {
-        return res.status(400).json({ success: false, message: "Payment amount or capture status does not match the order." });
-      }
-
-      /* ===============================================
-         SUCCESS
-      =============================================== */
-
-      console.log(
-        "✅ Razorpay payment verified:",
-        {
-          razorpayOrderId:
-            razorpay_order_id,
-
-          razorpayPaymentId:
-            razorpay_payment_id,
-        },
-      );
-
-      return res.status(200).json({
-        success: true,
-
-        message:
-          "Payment verified successfully",
-
-        paymentId:
-          razorpay_payment_id,
-
-        razorpayOrderId:
-          razorpay_order_id,
-      });
-    } catch (error) {
-      console.error(
-        "❌ Razorpay verification error:",
-        error,
-      );
-
-      return res.status(500).json({
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({
         success: false,
-
-        message:
-          error?.message ||
-          "Payment verification failed",
+        message: "Payment verification data is incomplete.",
       });
     }
-  },
-);
+
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+
+    if (!secret) {
+      return res.status(500).json({
+        success: false,
+        message: "Razorpay secret is not configured.",
+      });
+    }
+
+    /* ===============================================
+       VERIFY SIGNATURE
+    =============================================== */
+
+    const body = `${razorpay_order_id}|${razorpay_payment_id}`;
+
+    const expectedSignature = crypto
+      .createHmac("sha256", secret)
+      .update(body)
+      .digest("hex");
+
+    const expectedBuffer = Buffer.from(expectedSignature, "hex");
+
+    let receivedBuffer;
+
+    try {
+      receivedBuffer = Buffer.from(String(razorpay_signature), "hex");
+    } catch {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid payment signature.",
+      });
+    }
+
+    if (
+      receivedBuffer.length !== expectedBuffer.length ||
+      !crypto.timingSafeEqual(expectedBuffer, receivedBuffer)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Razorpay payment signature.",
+      });
+    }
+
+    /* ===============================================
+       FIND INTERNAL ORDER
+    =============================================== */
+
+    const internalOrder = await Order.findOne({
+      razorpayOrderId: razorpay_order_id,
+    });
+
+    if (!internalOrder) {
+      return res.status(404).json({
+        success: false,
+        message: "Linked order not found.",
+      });
+    }
+
+    /* ===============================================
+       CHECK EXISTING PAYMENT
+    =============================================== */
+
+    if (
+      internalOrder.razorpayPaymentId === razorpay_payment_id &&
+      ["paid", "partially_paid"].includes(internalOrder.paymentStatus)
+    ) {
+      return res.status(200).json({
+        success: true,
+        message: "Payment was already verified.",
+
+        order: {
+          _id: internalOrder._id,
+          orderNumber: internalOrder.orderNumber,
+          total: internalOrder.total,
+          paymentStatus: internalOrder.paymentStatus,
+          orderStatus: internalOrder.orderStatus,
+          codBalance: internalOrder.codBalance,
+          amountDueAtDelivery: internalOrder.amountDueAtDelivery,
+        },
+      });
+    }
+
+    if (internalOrder.orderStatus !== "pending_payment") {
+      return res.status(400).json({
+        success: false,
+        message: "Order is not awaiting payment.",
+      });
+    }
+
+    /* ===============================================
+       VERIFY GATEWAY PAYMENT
+    =============================================== */
+
+    const razorpay = getRazorpay();
+
+    const gatewayPayment = await razorpay.payments.fetch(razorpay_payment_id);
+
+    const expectedAmount = getExpectedPayment(internalOrder);
+
+    if (
+      gatewayPayment.order_id !== razorpay_order_id ||
+      gatewayPayment.status !== "captured" ||
+      gatewayPayment.currency !== "INR" ||
+      Number(gatewayPayment.amount) !== Math.round(expectedAmount * 100)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Payment amount or capture status does not match the order.",
+      });
+    }
+
+    /* ===============================================
+       UPDATE ORDER AFTER SUCCESSFUL PAYMENT
+    =============================================== */
+
+    internalOrder.razorpayPaymentId = razorpay_payment_id;
+
+    internalOrder.amountPaidNow = expectedAmount;
+
+    internalOrder.orderStatus = "placed";
+
+    if (internalOrder.paymentIntent === "cod_advance") {
+      const remainingBalance = Math.max(
+        0,
+        Number(internalOrder.total) - expectedAmount,
+      );
+
+      internalOrder.codAdvance = expectedAmount;
+
+      internalOrder.codBalance = remainingBalance;
+
+      internalOrder.amountDueAtDelivery = remainingBalance;
+
+      internalOrder.balanceDueOnDelivery = remainingBalance;
+
+      internalOrder.paymentStatus = "partially_paid";
+    } else {
+      internalOrder.codAdvance = 0;
+
+      internalOrder.codBalance = 0;
+
+      internalOrder.amountDueAtDelivery = 0;
+
+      internalOrder.balanceDueOnDelivery = 0;
+
+      internalOrder.paymentStatus = "paid";
+    }
+
+    await internalOrder.save();
+
+    /* ===============================================
+       SEND ORDER EMAILS
+    =============================================== */
+
+    try {
+      await sendOrderEmails(internalOrder);
+    } catch (emailError) {
+      console.error("ORDER EMAIL ERROR:", emailError);
+    }
+
+    /* ===============================================
+       SUCCESS RESPONSE
+    =============================================== */
+
+    console.log("PAYMENT VERIFIED:", {
+      razorpayOrderId: razorpay_order_id,
+      razorpayPaymentId: razorpay_payment_id,
+      internalOrderId: internalOrder._id,
+      paymentStatus: internalOrder.paymentStatus,
+      orderStatus: internalOrder.orderStatus,
+    });
+
+    return res.status(200).json({
+      success: true,
+
+      message: "Payment verified successfully.",
+
+      paymentId: razorpay_payment_id,
+
+      razorpayOrderId: razorpay_order_id,
+
+      order: {
+        _id: internalOrder._id,
+
+        orderNumber: internalOrder.orderNumber,
+
+        total: internalOrder.total,
+
+        amountPaidNow: internalOrder.amountPaidNow,
+
+        codAdvance: internalOrder.codAdvance,
+
+        codBalance: internalOrder.codBalance,
+
+        amountDueAtDelivery: internalOrder.amountDueAtDelivery,
+
+        paymentStatus: internalOrder.paymentStatus,
+
+        orderStatus: internalOrder.orderStatus,
+      },
+    });
+  } catch (error) {
+    console.error("RAZORPAY VERIFICATION ERROR:", error);
+
+    return res.status(500).json({
+      success: false,
+
+      message: error?.message || "Payment verification failed.",
+    });
+  }
+});
 
 export default router;

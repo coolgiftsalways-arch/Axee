@@ -44,6 +44,7 @@ import TrackOrder from "./pages/TrackOrder.jsx";
 import Exchange from "./pages/Exchange.jsx";
 import ProductDetails from "./pages/ProductDetails.jsx";
 import Checkout from "./pages/Checkout.jsx";
+import Payment from "./pages/Payment.jsx";
 import CustomLab from "./pages/CustomLab.jsx";
 
 // LEGAL PAGES — UNBOUND CLOTHING
@@ -80,6 +81,111 @@ import ProtectedDashboard from "./Admin/ProtectedDashboard.jsx";
 ========================================================= */
 
 import "./styles/pageTransition.css";
+
+/* =========================================================
+   ORDER SUCCESS
+========================================================= */
+
+function OrderSuccess() {
+  const location = useLocation();
+  const order = location.state?.order || {};
+
+  const orderNumber =
+    order.orderNumber || order._id || order.id || "Your order";
+
+  const amountPaid =
+    order.amountPaidNow ?? order.paymentAmount ?? order.amount ?? null;
+
+  return (
+    <main
+      style={{
+        minHeight: "70vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "60px 20px",
+        background: "#f7f7f4",
+        color: "#111",
+        textAlign: "center",
+      }}
+    >
+      <section style={{ width: "100%", maxWidth: 620 }}>
+        <div
+          style={{
+            width: 76,
+            height: 76,
+            borderRadius: "50%",
+            margin: "0 auto 24px",
+            display: "grid",
+            placeItems: "center",
+            background: "#111",
+            color: "#fff",
+            fontSize: 38,
+          }}
+          aria-label="Order successful"
+        >
+          ✓
+        </div>
+
+        <p style={{ letterSpacing: "0.18em", fontSize: 12, fontWeight: 700 }}>
+          UNBOUND — ORDER CONFIRMED
+        </p>
+
+        <h1 style={{ fontSize: "clamp(32px, 6vw, 58px)", margin: "14px 0" }}>
+          Thank you for your order.
+        </h1>
+
+        <p style={{ color: "#555", lineHeight: 1.7 }}>
+          Your payment has been verified and your order has been placed. We’ll
+          keep you updated as it moves forward.
+        </p>
+
+        <div
+          style={{
+            margin: "28px auto",
+            padding: 22,
+            maxWidth: 420,
+            border: "1px solid #ddd",
+            background: "#fff",
+            textAlign: "left",
+          }}
+        >
+          <p style={{ margin: "0 0 10px", color: "#777", fontSize: 12 }}>
+            ORDER REFERENCE
+          </p>
+          <strong style={{ overflowWrap: "anywhere" }}>{orderNumber}</strong>
+          {amountPaid !== null && (
+            <p style={{ margin: "16px 0 0" }}>
+              Paid now: <strong>₹{Number(amountPaid).toFixed(2)}</strong>
+            </p>
+          )}
+          {order.amountDueAtDelivery > 0 && (
+            <p style={{ margin: "8px 0 0" }}>
+              Due on delivery:{" "}
+              <strong>₹{Number(order.amountDueAtDelivery).toFixed(2)}</strong>
+            </p>
+          )}
+        </div>
+
+        <a
+          href="/track-order"
+          style={{
+            display: "inline-block",
+            padding: "15px 28px",
+            background: "#111",
+            color: "#fff",
+            textDecoration: "none",
+            fontSize: 13,
+            fontWeight: 700,
+            letterSpacing: "0.08em",
+          }}
+        >
+          TRACK YOUR ORDER
+        </a>
+      </section>
+    </main>
+  );
+}
 
 /* =========================================================
    LAYOUT
@@ -874,6 +980,12 @@ function Layout() {
           {/* CHECKOUT */}
 
           <Route path="/checkout" element={<Checkout />} />
+
+          {/* PAYMENT */}
+          <Route path="/payment" element={<Payment />} />
+
+          {/* PAYMENT SUCCESS */}
+          <Route path="/order-success" element={<OrderSuccess />} />
 
           {/* =============================================
               LEGAL PAGES
