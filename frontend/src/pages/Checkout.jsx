@@ -19,43 +19,219 @@ import {
   FaTag,
 } from "react-icons/fa";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV
+    ? `http://${window.location.hostname}:5000`
+    : window.location.origin)
+).replace(/\\/+$/, "");
 
 const COD_ADVANCE = 99;
 const COD_DISCOUNT_RATE = 0.25;
 const PREPAID_DISCOUNT_RATE = 0.4;
 
-// Resolve image URLs from the correct server.
-// Custom Lab mockups live in frontend/public/Img, while uploaded
-// artwork and product images are served by the backend.
-const getImageUrl = (image) => {
-  if (!image || typeof image !== "string") return "";
+// =====================================================
+// PRODUCT IMAGE HELPERS
+// Supports strings, objects, arrays, GridFS IDs, nested
+// product images, and legacy imageFiles records.
+// =====================================================
 
-  const source = image.trim();
+const normalizeImageUrl = (value) => {
+  if (!value) return "";
+
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const result = normalizeImageUrl(entry);
+      if (result) return result;
+    }
+    return "";
+  }
+
+  if (typeof value === "object") {
+    const direct =
+      value.url || value.src || value.path || value.imageUrl || value.location;
+
+    if (direct) return normalizeImageUrl(direct);
+
+    const fileId = value.fileId || value.id || value._id;
+    return fileId
+      ? `${API_URL}/api/catalog/images/${encodeURIComponent(String(fileId))}`
+      : "";
+  }
+
+  let source = String(value).trim();
   if (!source) return "";
 
-  // Keep absolute, data, and blob URLs unchanged.
+  // Replace old localhost links stored in the database.
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(source)) {
+    source = source.replace(
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i,
+      API_URL,
+    );
+  }
+
   if (/^(https?:\/\/|data:|blob:)/i.test(source)) {
+    if (source.includes("/api/images/")) {
+      const id = source.split("/api/images/")[1]?.split(/[?#]/)[0];
+      if (id) return `${API_URL}/api/catalog/images/${id}`;
+    }
+
+    if (source.includes("/api/catalog/images/")) {
+      const id = source.split("/api/catalog/images/")[1]?.split(/[?#]/)[0];
+      if (id) return `${API_URL}/api/catalog/images/${id}`;
+    }
+
     return source;
   }
 
-  // Vite serves files inside frontend/public from the site root.
+  // Vite public folder assets.
   if (source.startsWith("/Img/") || source.startsWith("Img/")) {
     return source.startsWith("/") ? source : `/${source}`;
   }
 
-  // Files uploaded to the backend are served by Express.
-  if (source.startsWith("/product-images/")) {
+  if (source.startsWith("/api/images/")) {
+    const id = source.replace("/api/images/", "").split(/[?#]/)[0];
+    return `${API_URL}/api/catalog/images/${id}`;
+  }
+
+  if (source.startsWith("/api/catalog/images/")) {
     return `${API_URL}${source}`;
   }
 
-  // Other root-relative backend assets.
-  if (source.startsWith("/")) {
+  if (source.startsWith("/api/") || source.startsWith("/product-images/")) {
     return `${API_URL}${source}`;
+  }
+
+  if (source.startsWith("/")) return source;
+
+  // A bare MongoDB ObjectId is treated as a catalog image ID.
+  if (/^[a-f\d]{24}$/i.test(source)) {
+    return `${API_URL}/api/catalog/images/${source}`;
   }
 
   return `${API_URL}/${source}`;
 };
+
+const getProductImage = (item) => {
+  if (!item) return "";
+
+  const product =
+    item.product && typeof item.product === "object" ? item.product : null;
+
+  const productIdObject =
+    item.productId && typeof item.productId === "object"
+      ? item.productId
+      : null;
+
+  const candidates = [
+    item.image,
+    item.mainImage,
+    item.imageUrl,
+    item.images,
+    item.imageFiles,
+
+    product?.image,
+    product?.mainImage,
+    product?.imageUrl,
+    product?.images,
+    product?.imageFiles,
+
+    productIdObject?.image,
+    productIdObject?.mainImage,
+    productIdObject?.images,
+  ];
+
+  for (const candidate of candidates) {
+    const url = normalizeImageUrl(candidate);
+    if (url) return url;
+  }
+
+  return "";
+};
+
+const getProductId = (item) => {
+  const raw = item?.productId;
+
+  if (raw && typeof raw === "object") {
+    return String(raw._id || raw.id || "");
+  }
+
+  return String(
+    raw || item?.product?._id || item?.product?.id || item?._id || item?.id || "",
+  );
+};
+
+function CheckoutProductImage({ item, alt }) {
+  const [imageSrc, setImageSrc] = useState(() => getProductImage(item));
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setImageSrc(getProductImage(item));
+    setFailed(false);
+  }, [item]);
+
+  // If the cart contains only a product ID, retrieve its latest image.
+  useEffect(() => {
+    let cancelled = false;
+
+    const repairImage = async () => {
+      const productId = getProductId(item);
+      if (imageSrc || !productId) return;
+
+      try {
+        const response = await fetch(
+          `${API_URL}/api/products/${encodeURIComponent(productId)}`,
+          {
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+          },
+        );
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+        const product =
+          data?.product || data?.data?.product || data?.data || data;
+
+        const latestImage = getProductImage({ product });
+
+        if (!cancelled && latestImage) {
+          setImageSrc(latestImage);
+          setFailed(false);
+        }
+      } catch (error) {
+        console.warn("Could not retrieve checkout product image:", error);
+      }
+    };
+
+    repairImage();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [item, imageSrc]);
+
+  if (!imageSrc || failed) {
+    return (
+      <div className="ax-checkout-image-fallback" aria-label="Product image unavailable">
+        <FaShoppingBag />
+        <span>UNBOUND</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={imageSrc}
+      alt={alt}
+      loading="lazy"
+      onError={() => {
+        console.error("CHECKOUT IMAGE FAILED:", imageSrc);
+        setFailed(true);
+      }}
+    />
+  );
+}
 
 export default function Checkout() {
   const navigate = useNavigate();
@@ -893,31 +1069,23 @@ export default function Checkout() {
                 {cartItems.map((item, index) => {
                   const quantity = Number(item.quantity ?? item.qty ?? 1);
 
-                  const itemImage = getImageUrl(
-                    item.image || item.customDesign?.frontImage || "",
-                  );
-
                   return (
                     <div
                       className="ax-checkout-summary-item"
                       key={item._id || item.id || index}
                     >
                       <div className="ax-checkout-item-image">
-                        {itemImage ? (
-                          <img
-                            src={itemImage}
-                            alt={item.name || "Product"}
-                            onError={(event) => {
-                              console.error(
-                                "CHECKOUT IMAGE FAILED:",
-                                event.currentTarget.src,
-                              );
-                              event.currentTarget.style.visibility = "hidden";
-                            }}
-                          />
-                        ) : (
-                          <span>UNBOUND</span>
-                        )}
+                        <CheckoutProductImage
+                          item={{
+                            ...item,
+                            image:
+                              item.image ||
+                              item.mainImage ||
+                              item.customDesign?.frontImage ||
+                              "",
+                          }}
+                          alt={item.name || "Product"}
+                        />
 
                         <b>{quantity}</b>
                       </div>
