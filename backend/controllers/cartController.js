@@ -19,12 +19,7 @@ const sendDatabaseError = (res, error, defaultMessage) => {
   console.error(`❌ ${defaultMessage}:`, error);
 
   const message = String(error?.message || "");
-
   const code = error?.code;
-
-  /* =======================================================
-     MONGODB STORAGE FULL
-  ======================================================= */
 
   if (
     code === 8000 ||
@@ -34,42 +29,26 @@ const sendDatabaseError = (res, error, defaultMessage) => {
   ) {
     return res.status(507).json({
       success: false,
-
       message: "MongoDB Atlas storage is full",
-
       error:
         "Your MongoDB Atlas cluster has reached its storage limit. " +
         "Free some storage or upgrade the Atlas cluster before trying again.",
-
       code: "MONGODB_STORAGE_FULL",
     });
   }
 
-  /* =======================================================
-     DUPLICATE KEY
-  ======================================================= */
-
   if (code === 11000) {
     return res.status(409).json({
       success: false,
-
       message: "Duplicate database record",
-
       error: message,
-
       code: "DUPLICATE_KEY",
     });
   }
 
-  /* =======================================================
-     NORMAL ERROR
-  ======================================================= */
-
   return res.status(500).json({
     success: false,
-
     message: defaultMessage,
-
     error: message || "Unknown server error",
   });
 };
@@ -121,26 +100,11 @@ const normalizeImageUrl = (image) => {
 
   let value = image;
 
-  /* =======================================================
-     ARRAY
-  ======================================================= */
-
   if (Array.isArray(value)) {
     value = value[0];
   }
 
-  /* =======================================================
-     OBJECT
-  ======================================================= */
-
   if (value && typeof value === "object") {
-    /*
-      Always prefer actual image URL/path first.
-
-      Do not automatically use _id because _id can
-      simply be a MongoDB subdocument ID.
-    */
-
     const directUrl =
       value?.url ||
       value?.src ||
@@ -154,17 +118,9 @@ const normalizeImageUrl = (image) => {
       return normalizeImageUrl(directUrl);
     }
 
-    /*
-      Actual GridFS file ID.
-    */
-
     if (value?.fileId) {
       return `/api/catalog/images/${String(value.fileId)}`;
     }
-
-    /*
-      Legacy explicit ID fallback.
-    */
 
     if (value?.id) {
       return `/api/catalog/images/${String(value.id)}`;
@@ -173,53 +129,23 @@ const normalizeImageUrl = (image) => {
     return "";
   }
 
-  /* =======================================================
-     STRING
-  ======================================================= */
-
   value = String(value).trim().replace(/\\/g, "/");
 
   if (!value) {
     return "";
   }
 
-  /* =======================================================
-     DATA / BLOB
-  ======================================================= */
-
   if (value.startsWith("data:") || value.startsWith("blob:")) {
     return value;
   }
-
-  /* =======================================================
-     FULL URL
-  ======================================================= */
 
   if (value.startsWith("http://") || value.startsWith("https://")) {
     try {
       const url = new URL(value);
 
-      /*
-        Old localhost URLs should not be saved
-        into production carts.
-
-        Example:
-
-        http://localhost:5000/api/catalog/images/123
-
-        becomes:
-
-        /api/catalog/images/123
-      */
-
       if (isLocalHostname(url.hostname)) {
         return `${url.pathname}${url.search}`;
       }
-
-      /*
-        Backend-owned resources can use the
-        current domain.
-      */
 
       if (
         url.pathname.startsWith("/api/") ||
@@ -229,19 +155,11 @@ const normalizeImageUrl = (image) => {
         return `${url.pathname}${url.search}`;
       }
 
-      /*
-        External CDN URL.
-      */
-
       return value;
     } catch {
       return value;
     }
   }
-
-  /* =======================================================
-     OLD GRIDFS
-  ======================================================= */
 
   if (value.startsWith("/api/images/")) {
     return value.replace("/api/images/", "/api/catalog/images/");
@@ -251,10 +169,6 @@ const normalizeImageUrl = (image) => {
     return `/${value.replace("api/images/", "api/catalog/images/")}`;
   }
 
-  /* =======================================================
-     CURRENT GRIDFS
-  ======================================================= */
-
   if (value.startsWith("/api/catalog/images/")) {
     return value;
   }
@@ -262,10 +176,6 @@ const normalizeImageUrl = (image) => {
   if (value.startsWith("api/catalog/images/")) {
     return `/${value}`;
   }
-
-  /* =======================================================
-     OTHER API
-  ======================================================= */
 
   if (value.startsWith("/api/")) {
     return value;
@@ -275,10 +185,6 @@ const normalizeImageUrl = (image) => {
     return `/${value}`;
   }
 
-  /* =======================================================
-     PRODUCT IMAGES
-  ======================================================= */
-
   if (value.startsWith("/product-images/")) {
     return value;
   }
@@ -287,10 +193,6 @@ const normalizeImageUrl = (image) => {
     return `/${value}`;
   }
 
-  /* =======================================================
-     UPLOADS
-  ======================================================= */
-
   if (value.startsWith("/uploads/")) {
     return value;
   }
@@ -298,10 +200,6 @@ const normalizeImageUrl = (image) => {
   if (value.startsWith("uploads/")) {
     return `/${value}`;
   }
-
-  /* =======================================================
-     WINDOWS PATH FIX
-  ======================================================= */
 
   const productImagesIndex = value.indexOf("/product-images/");
 
@@ -340,16 +238,6 @@ const getFirstImageFromArray = (images) => {
 
 /* =========================================================
    GET PRODUCT IMAGE
-
-   IMPORTANT PRIORITY:
-
-   1. product.images
-   2. product.mainImage
-   3. product.image
-   4. product.imageFiles
-   5. product.imageIds
-   6. product.imageId
-   7. thumbnail
 ========================================================= */
 
 const getProductImage = (product) => {
@@ -357,19 +245,11 @@ const getProductImage = (product) => {
     return "";
   }
 
-  /* =======================================================
-     1. CURRENT PRODUCT IMAGES
-  ======================================================= */
-
   const currentImage = getFirstImageFromArray(product.images);
 
   if (currentImage) {
     return currentImage;
   }
-
-  /* =======================================================
-     2. MAIN IMAGE
-  ======================================================= */
 
   if (product.mainImage) {
     const mainImage = normalizeImageUrl(product.mainImage);
@@ -379,10 +259,6 @@ const getProductImage = (product) => {
     }
   }
 
-  /* =======================================================
-     3. SINGLE IMAGE
-  ======================================================= */
-
   if (product.image) {
     const image = normalizeImageUrl(product.image);
 
@@ -391,20 +267,10 @@ const getProductImage = (product) => {
     }
   }
 
-  /* =======================================================
-     4. LEGACY IMAGE FILES
-
-     Only fallback.
-  ======================================================= */
-
   if (Array.isArray(product.imageFiles) && product.imageFiles.length > 0) {
     const sorted = [...product.imageFiles].sort(
       (a, b) => Number(a?.order ?? 0) - Number(b?.order ?? 0),
     );
-
-    /*
-      Actual URL/path first.
-    */
 
     for (const imageFile of sorted) {
       if (!imageFile) {
@@ -429,21 +295,11 @@ const getProductImage = (product) => {
       }
     }
 
-    /*
-      GridFS fileId.
-    */
-
     for (const imageFile of sorted) {
       if (imageFile?.fileId) {
         return `/api/catalog/images/${String(imageFile.fileId)}`;
       }
     }
-
-    /*
-      Legacy explicit id.
-
-      Do not use imageFile._id automatically.
-    */
 
     for (const imageFile of sorted) {
       if (imageFile?.id) {
@@ -451,10 +307,6 @@ const getProductImage = (product) => {
       }
     }
   }
-
-  /* =======================================================
-     5. IMAGE IDS
-  ======================================================= */
 
   if (Array.isArray(product.imageIds) && product.imageIds.length > 0) {
     const imageId = product.imageIds[0];
@@ -464,17 +316,9 @@ const getProductImage = (product) => {
     }
   }
 
-  /* =======================================================
-     6. IMAGE ID
-  ======================================================= */
-
   if (product.imageId) {
     return `/api/catalog/images/${String(product.imageId)}`;
   }
-
-  /* =======================================================
-     7. THUMBNAIL
-  ======================================================= */
 
   if (product.thumbnail) {
     const thumbnail = normalizeImageUrl(product.thumbnail);
@@ -521,10 +365,6 @@ const findProduct = async (productId) => {
       return null;
     }
 
-    /*
-      Static/local product IDs may not be Mongo ObjectIds.
-    */
-
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return null;
     }
@@ -547,6 +387,9 @@ const findProduct = async (productId) => {
 
 /* =========================================================
    REPAIR ONE CART ITEM IMAGE
+
+   Custom hoodie images must never be replaced by
+   normal product images.
 ========================================================= */
 
 const repairSingleCartItemImage = async (item) => {
@@ -554,25 +397,26 @@ const repairSingleCartItemImage = async (item) => {
     return false;
   }
 
+  if (item.customDesign?.isCustom === true) {
+    const originalImage = String(item.image || "");
+    const normalizedImage = normalizeImageUrl(item.image);
+
+    if (normalizedImage && originalImage !== normalizedImage) {
+      item.image = normalizedImage;
+
+      return true;
+    }
+
+    return false;
+  }
+
   const originalImage = String(item.image || "");
 
-  /*
-      Normalize whatever is already stored.
-    */
-
   const storedImage = normalizeImageUrl(item.image);
-
-  /*
-      Try to get the latest/current product.
-    */
 
   const product = await findProduct(item.productId);
 
   const productImage = normalizeImageUrl(getProductImage(product));
-
-  /*
-      Current product image should win.
-    */
 
   const nextImage = productImage || storedImage || "";
 
@@ -610,15 +454,10 @@ const repairCartImages = async (cart) => {
     } catch (error) {
       console.warn("⚠️ Could not repair cart item image:", {
         productId: item?.productId,
-
         error: error?.message,
       });
     }
   }
-
-  /*
-    Do not break GET cart just because repair save fails.
-  */
 
   if (changed) {
     try {
@@ -646,7 +485,6 @@ export const getCart = async (req, res) => {
     if (!cartId) {
       return res.status(400).json({
         success: false,
-
         message: "Cart ID is required",
       });
     }
@@ -655,31 +493,20 @@ export const getCart = async (req, res) => {
       cartId: String(cartId).trim(),
     });
 
-    /* =====================================================
-         CART NOT FOUND
-      ===================================================== */
-
     if (!cart) {
       return res.status(200).json({
         success: true,
-
         cart: {
           cartId,
-
           items: [],
         },
       });
     }
 
-    /*
-        Fix old cart images automatically.
-      */
-
     cart = await repairCartImages(cart);
 
     return res.status(200).json({
       success: true,
-
       cart,
     });
   } catch (error) {
@@ -691,128 +518,213 @@ export const getCart = async (req, res) => {
    ADD TO CART
 
    POST /api/cart/add
+
+   Supports normal products and Custom Lab hoodies.
 ========================================================= */
 
 export const addToCart = async (req, res) => {
   try {
     const {
       cartId: incomingCartId,
-
       productId,
-
       name: incomingName,
-
       category: incomingCategory,
-
       price: incomingPrice,
-
       image: incomingImage,
-
       size: incomingSize,
-
+      color: incomingColor,
       quantity: incomingQuantity = 1,
+      customDesign: incomingCustomDesign,
     } = req.body || {};
 
+    const isCustom = incomingCustomDesign?.isCustom === true;
+
     /* =====================================================
-         PRODUCT ID
-      ===================================================== */
+       PRODUCT ID
+    ===================================================== */
 
-    if (!productId) {
-      return res.status(400).json({
-        success: false,
-
-        message: "Product ID is required",
-      });
-    }
-
-    const normalizedProductId = normalizeProductId(productId);
+    const normalizedProductId = isCustom
+      ? `custom-hoodie-${crypto.randomUUID()}`
+      : normalizeProductId(productId);
 
     if (!normalizedProductId) {
       return res.status(400).json({
         success: false,
-
-        message: "Invalid product ID",
+        message: "Product ID is required",
       });
     }
 
     /* =====================================================
-         DATABASE PRODUCT
-      ===================================================== */
+       DATABASE PRODUCT
+    ===================================================== */
 
-    const product = await findProduct(normalizedProductId);
-
-    /* =====================================================
-         NAME
-      ===================================================== */
-
-    const name = String(
-      product?.name || product?.title || incomingName || "UNBOUND Product",
-    ).trim();
+    const product = isCustom ? null : await findProduct(normalizedProductId);
 
     /* =====================================================
-         CATEGORY
-      ===================================================== */
+       NAME
+    ===================================================== */
 
-    const category = String(product?.category || incomingCategory || "").trim();
+    const name = isCustom
+      ? "Custom Designed Hoodie"
+      : String(
+          product?.name || product?.title || incomingName || "UNBOUND Product",
+        ).trim();
 
     /* =====================================================
-         PRICE
-      ===================================================== */
+       CATEGORY
+    ===================================================== */
 
-    const price = Number(
-      product?.price ?? product?.salePrice ?? incomingPrice ?? 0,
-    );
+    const category = isCustom
+      ? "UNBOUND CUSTOM LAB"
+      : String(product?.category || incomingCategory || "").trim();
+
+    /* =====================================================
+       PRICE
+    ===================================================== */
+
+    const price = isCustom
+      ? 1499
+      : Number(product?.price ?? product?.salePrice ?? incomingPrice ?? 0);
 
     if (!Number.isFinite(price) || price < 0) {
       return res.status(400).json({
         success: false,
-
         message: "Invalid product price",
       });
     }
 
     /* =====================================================
-         IMAGE
+       IMAGE
+    ===================================================== */
 
-         DATABASE PRODUCT IMAGE FIRST.
-         FRONTEND IMAGE FALLBACK SECOND.
-      ===================================================== */
-
-    const databaseImage = normalizeImageUrl(getProductImage(product));
+    const databaseImage = isCustom
+      ? ""
+      : normalizeImageUrl(getProductImage(product));
 
     const frontendImage = normalizeImageUrl(incomingImage);
 
-    const image = databaseImage || frontendImage || "";
+    const image = isCustom
+      ? frontendImage
+      : databaseImage || frontendImage || "";
 
-    console.log("🖼 CART IMAGE:", {
-      productId: normalizedProductId,
-
-      name,
-
-      databaseImage,
-
-      incomingImage,
-
-      finalImage: image,
-    });
-
-    /* =====================================================
-         SIZE
-      ===================================================== */
-
-    const size = String(incomingSize || product?.size || "ONE SIZE").trim();
-
-    if (!size) {
+    if (isCustom && !image) {
       return res.status(400).json({
         success: false,
-
-        message: "Product size is required",
+        message: "Custom hoodie image is missing",
       });
     }
 
     /* =====================================================
-         QUANTITY
-      ===================================================== */
+       SIZE
+    ===================================================== */
+
+    const size = String(incomingSize || product?.size || "").trim();
+
+    if (!size) {
+      return res.status(400).json({
+        success: false,
+        message: "Product size is required",
+      });
+    }
+
+    const allowedSizes = ["S", "M", "L", "XL", "XXL"];
+
+    if (isCustom && !allowedSizes.includes(size.toUpperCase())) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid hoodie size",
+      });
+    }
+
+    /* =====================================================
+       COLOUR
+    ===================================================== */
+
+    const color = String(
+      incomingColor || incomingCustomDesign?.colourName || "",
+    ).trim();
+
+    /* =====================================================
+       CUSTOM DESIGN
+    ===================================================== */
+
+    let customDesign = null;
+
+    if (isCustom) {
+      const design = incomingCustomDesign;
+
+      if (!design || typeof design !== "object" || !design.artworkUrl) {
+        return res.status(400).json({
+          success: false,
+          message: "Please upload your artwork first",
+        });
+      }
+
+      const artworkUrl = normalizeImageUrl(design.artworkUrl);
+
+      if (
+        !artworkUrl ||
+        !artworkUrl.startsWith("/product-images/custom-designs/")
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid custom artwork URL",
+        });
+      }
+
+      const position = design.artworkPosition || {};
+
+      const x = Number(position.x ?? 50);
+      const y = Number(position.y ?? 49);
+      const scale = Number(position.scale ?? 22);
+
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(scale) ||
+        x < 0 ||
+        x > 100 ||
+        y < 0 ||
+        y > 100 ||
+        scale <= 0 ||
+        scale > 100
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid artwork positioning",
+        });
+      }
+
+      customDesign = {
+        isCustom: true,
+
+        colourId: String(design.colourId || ""),
+
+        colourName: String(design.colourName || color),
+
+        colourHex: String(design.colourHex || ""),
+
+        frontImage: normalizeImageUrl(design.frontImage),
+
+        backImage: normalizeImageUrl(design.backImage),
+
+        artworkUrl,
+
+        artworkName: String(design.artworkName || "Custom Artwork"),
+
+        artworkPosition: {
+          x,
+          y,
+          scale,
+        },
+
+        previewSide: design.previewSide === "back" ? "back" : "front",
+      };
+    }
+
+    /* =====================================================
+       QUANTITY
+    ===================================================== */
 
     let quantity = Number(incomingQuantity || 1);
 
@@ -825,72 +737,73 @@ export const addToCart = async (req, res) => {
     quantity = Math.min(10, Math.max(1, quantity));
 
     /* =====================================================
-         CART ID
-      ===================================================== */
+       CART ID
+    ===================================================== */
 
     const cartId = String(incomingCartId || "").trim() || createCartId();
 
     /* =====================================================
-         FIND CART
-      ===================================================== */
+       FIND CART
+    ===================================================== */
 
     let cart = await Cart.findOne({
       cartId,
     });
 
     /* =====================================================
-         CREATE CART
-      ===================================================== */
+       CREATE CART
+    ===================================================== */
 
     if (!cart) {
       cart = new Cart({
         cartId,
-
         items: [],
       });
     }
 
     /* =====================================================
-         FIND SAME PRODUCT + SAME SIZE
-      ===================================================== */
+       FIND SAME NORMAL PRODUCT + SAME SIZE
 
-    const existingItem = cart.items.find((item) => {
-      const existingProductId = normalizeProductId(item.productId);
+       Custom designs always remain separate items.
+    ===================================================== */
 
-      const sameProduct =
-        String(existingProductId) === String(normalizedProductId);
+    const existingItem = isCustom
+      ? null
+      : cart.items.find((item) => {
+          const existingProductId = normalizeProductId(item.productId);
 
-      const existingSize = String(item.size || "")
-        .trim()
-        .toLowerCase();
+          const sameProduct =
+            String(existingProductId) === String(normalizedProductId);
 
-      const newSize = String(size || "")
-        .trim()
-        .toLowerCase();
+          const existingSize = String(item.size || "")
+            .trim()
+            .toLowerCase();
 
-      return sameProduct && existingSize === newSize;
-    });
+          const newSize = String(size || "")
+            .trim()
+            .toLowerCase();
+
+          return (
+            !item.customDesign?.isCustom &&
+            sameProduct &&
+            existingSize === newSize
+          );
+        });
 
     /* =====================================================
-         UPDATE EXISTING
-      ===================================================== */
+       UPDATE EXISTING NORMAL PRODUCT
+    ===================================================== */
 
     if (existingItem) {
       existingItem.quantity = Math.min(
         10,
-
         Number(existingItem.quantity || 1) + quantity,
       );
 
       existingItem.name = name;
-
       existingItem.category = category;
-
       existingItem.price = price;
-
-      /*
-          Refresh image every time.
-        */
+      existingItem.color = color;
 
       if (image) {
         existingItem.image = image;
@@ -899,42 +812,44 @@ export const addToCart = async (req, res) => {
       }
     } else {
       /* ===================================================
-           ADD NEW
-        =================================================== */
+         ADD NEW ITEM
+      =================================================== */
 
       cart.items.push({
         productId: normalizedProductId,
-
         name,
-
         category,
-
         price,
-
         image,
-
         size,
-
+        color,
         quantity,
+        customDesign,
       });
     }
 
     /* =====================================================
-         SAVE
-      ===================================================== */
+       SAVE
+    ===================================================== */
 
     await cart.save();
 
-    /*
-        Final image repair.
-      */
+    /* =====================================================
+       REPAIR CART IMAGES
+    ===================================================== */
 
     cart = await repairCartImages(cart);
+
+    /* =====================================================
+       RESPONSE
+    ===================================================== */
 
     return res.status(200).json({
       success: true,
 
-      message: "Product added to cart",
+      message: isCustom
+        ? "Custom hoodie added to cart successfully"
+        : "Product added to cart",
 
       cartId: cart.cartId,
 
@@ -958,8 +873,8 @@ export const updateCartItem = async (req, res) => {
     const { quantity, size } = req.body || {};
 
     /* =====================================================
-         FIND CART
-      ===================================================== */
+       FIND CART
+    ===================================================== */
 
     let cart = await Cart.findOne({
       cartId: String(cartId || "").trim(),
@@ -968,14 +883,13 @@ export const updateCartItem = async (req, res) => {
     if (!cart) {
       return res.status(404).json({
         success: false,
-
         message: "Cart not found",
       });
     }
 
     /* =====================================================
-         FIND ITEM
-      ===================================================== */
+       FIND ITEM
+    ===================================================== */
 
     const item = cart.items.find(
       (cartItem) => String(cartItem._id) === String(itemId),
@@ -984,14 +898,13 @@ export const updateCartItem = async (req, res) => {
     if (!item) {
       return res.status(404).json({
         success: false,
-
         message: "Cart item not found",
       });
     }
 
     /* =====================================================
-         QUANTITY
-      ===================================================== */
+       QUANTITY
+    ===================================================== */
 
     if (quantity !== undefined && quantity !== null) {
       const nextQuantity = Number(quantity);
@@ -999,14 +912,9 @@ export const updateCartItem = async (req, res) => {
       if (!Number.isFinite(nextQuantity)) {
         return res.status(400).json({
           success: false,
-
           message: "Quantity must be a valid number",
         });
       }
-
-      /*
-          Quantity zero = remove.
-        */
 
       if (nextQuantity <= 0) {
         cart.items = cart.items.filter(
@@ -1017,27 +925,17 @@ export const updateCartItem = async (req, res) => {
 
         return res.status(200).json({
           success: true,
-
           message: "Item removed from cart",
-
           cart,
         });
       }
 
-      item.quantity = Math.min(
-        10,
-
-        Math.max(
-          1,
-
-          Math.floor(nextQuantity),
-        ),
-      );
+      item.quantity = Math.min(10, Math.max(1, Math.floor(nextQuantity)));
     }
 
     /* =====================================================
-         SIZE
-      ===================================================== */
+       SIZE
+    ===================================================== */
 
     if (size !== undefined) {
       const nextSize = String(size).trim();
@@ -1045,7 +943,6 @@ export const updateCartItem = async (req, res) => {
       if (!nextSize) {
         return res.status(400).json({
           success: false,
-
           message: "Size cannot be empty",
         });
       }
@@ -1054,14 +951,14 @@ export const updateCartItem = async (req, res) => {
     }
 
     /* =====================================================
-         IMAGE REPAIR
-      ===================================================== */
+       IMAGE REPAIR
+    ===================================================== */
 
     await repairSingleCartItemImage(item);
 
     /* =====================================================
-         SAVE
-      ===================================================== */
+       SAVE
+    ===================================================== */
 
     await cart.save();
 
@@ -1069,9 +966,7 @@ export const updateCartItem = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-
       message: "Cart item updated",
-
       cart,
     });
   } catch (error) {
@@ -1090,8 +985,8 @@ export const removeCartItem = async (req, res) => {
     const { cartId, itemId } = req.params;
 
     /* =====================================================
-         FIND CART
-      ===================================================== */
+       FIND CART
+    ===================================================== */
 
     const cart = await Cart.findOne({
       cartId: String(cartId || "").trim(),
@@ -1100,14 +995,13 @@ export const removeCartItem = async (req, res) => {
     if (!cart) {
       return res.status(404).json({
         success: false,
-
         message: "Cart not found",
       });
     }
 
     /* =====================================================
-         REMOVE ITEM
-      ===================================================== */
+       REMOVE ITEM
+    ===================================================== */
 
     const previousLength = cart.items.length;
 
@@ -1118,22 +1012,19 @@ export const removeCartItem = async (req, res) => {
     if (cart.items.length === previousLength) {
       return res.status(404).json({
         success: false,
-
         message: "Cart item not found",
       });
     }
 
     /* =====================================================
-         SAVE
-      ===================================================== */
+       SAVE
+    ===================================================== */
 
     await cart.save();
 
     return res.status(200).json({
       success: true,
-
       message: "Item removed from cart",
-
       cart,
     });
   } catch (error) {
@@ -1152,48 +1043,43 @@ export const clearCart = async (req, res) => {
     const { cartId } = req.params;
 
     /* =====================================================
-         FIND CART
-      ===================================================== */
+       FIND CART
+    ===================================================== */
 
     const cart = await Cart.findOne({
       cartId: String(cartId || "").trim(),
     });
 
     /* =====================================================
-         ALREADY EMPTY
-      ===================================================== */
+       ALREADY EMPTY
+    ===================================================== */
 
     if (!cart) {
       return res.status(200).json({
         success: true,
-
         message: "Cart is already empty",
-
         cart: {
           cartId,
-
           items: [],
         },
       });
     }
 
     /* =====================================================
-         CLEAR
-      ===================================================== */
+       CLEAR
+    ===================================================== */
 
     cart.items = [];
 
     /* =====================================================
-         SAVE
-      ===================================================== */
+       SAVE
+    ===================================================== */
 
     await cart.save();
 
     return res.status(200).json({
       success: true,
-
       message: "Cart cleared",
-
       cart,
     });
   } catch (error) {

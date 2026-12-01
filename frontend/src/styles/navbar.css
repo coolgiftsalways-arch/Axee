@@ -2883,3 +2883,36 @@
           animation: none;
      }
 }
+
+
+
+/* CUSTOM LAB NAVIGATION */
+
+.ax-custom-lab-link {
+     position: relative;
+     display: inline-flex;
+     align-items: center;
+     gap: 7px;
+}
+
+.ax-custom-lab-badge {
+     background: #c8ff36;
+     color: #000;
+     font-size: 8px;
+     font-weight: 900;
+     padding: 3px 5px;
+     border-radius: 2px;
+     letter-spacing: 0.5px;
+}
+
+.ax-custom-lab-link.active {
+     color: #000;
+}
+
+/* MOBILE CUSTOM LAB */
+
+.ax-mobile-custom-lab {
+     display: flex;
+     align-items: center;
+     gap: 10px;
+}

@@ -1,592 +1,472 @@
 import Order from "../models/Order.js";
-import { validateCouponForOrder } from "./couponController.js";
 
-/* =========================================================
-   HELPERS
-========================================================= */
-
-const createOrderNumber = () => {
-  const time = Date.now().toString().slice(-8);
-  const random = Math.floor(1000 + Math.random() * 9000);
-
-  return `AX-${time}-${random}`;
-};
-
-const normalizeOrderItem = (item = {}) => {
-  const quantity = Math.max(1, Number(item.quantity || 1));
-
-  const price = Math.max(0, Number(item.price || 0));
-
-  return {
-    productId: String(item.productId || item._id || item.id || ""),
-
-    name: String(item.name || item.title || "AXIEE Product").trim(),
-
-    image: item.image || item.mainImage || item.images?.[0] || "",
-
-    size: String(item.size || "").trim(),
-
-    color: String(item.color || "").trim(),
-
-    quantity,
-
-    price,
-
-    lineTotal: quantity * price,
-  };
-};
-
-/* =========================================================
-   CREATE ORDER
-
-   POST /api/orders
-========================================================= */
-
-export const createOrder = async (req, res) => {
-  try {
-    const {
-      cartId = "",
-      customer,
-      shippingAddress,
-      items,
-      paymentMethod,
-      couponCode = "",
-      notes = "",
-    } = req.body;
-
-    /* =====================================================
-       VALIDATE ITEMS
-    ===================================================== */
-
-    if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Order must contain at least one item.",
-      });
-    }
-
-    /* =====================================================
-       CUSTOMER
-    ===================================================== */
-
-    if (
-      !customer?.firstName ||
-      !customer?.lastName ||
-      !customer?.email ||
-      !customer?.phone
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Customer information is incomplete.",
-      });
-    }
-
-    /* =====================================================
-       ADDRESS
-    ===================================================== */
-
-    if (
-      !shippingAddress?.address ||
-      !shippingAddress?.city ||
-      !shippingAddress?.state ||
-      !shippingAddress?.pincode
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Shipping address is incomplete.",
-      });
-    }
-
-    /* =====================================================
-       PAYMENT METHOD
-    ===================================================== */
-
-    const normalizedPaymentMethod = String(paymentMethod || "")
-      .trim()
-      .toLowerCase();
-
-    if (!["upi", "card", "cod"].includes(normalizedPaymentMethod)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid payment method.",
-      });
-    }
-
-    /* =====================================================
-       NORMALIZE ITEMS
-    ===================================================== */
-
-    const normalizedItems = items.map(normalizeOrderItem);
-
-    /* =====================================================
-       TOTAL
-    ===================================================== */
-
-    const subtotal = normalizedItems.reduce(
-      (total, item) => total + item.lineTotal,
-      0,
-    );
-
-    /*
-      Change this later if you want shipping charges.
-    */
-    const shipping = 0;
-
-    // Never trust a discount or order total supplied by the browser.
-    let applied = null;
-    if (String(couponCode || "").trim()) {
-      const result = await validateCouponForOrder({
-        code: couponCode,
-        subtotal,
-        paymentMethod: normalizedPaymentMethod,
-        email: customer.email,
-        phone: customer.phone,
-      });
-      if (!result.valid) {
-        return res.status(result.status || 400).json({ success: false, message: result.message });
-      }
-      applied = result;
-    }
-    const discountAmount = applied?.discountAmount || 0;
-    const total = Math.max(0, subtotal + shipping - discountAmount);
-    if (normalizedPaymentMethod !== "cod" && total < 1) {
-      return res.status(400).json({ success: false, message: "Online payment amount must be at least ₹1." });
-    }
-
-    /* =====================================================
-       STATUS
-    ===================================================== */
-
-    const isCOD = normalizedPaymentMethod === "cod";
-
-    const paymentStatus = "pending";
-
-    const orderStatus = isCOD ? "placed" : "pending_payment";
-
-    /* =====================================================
-       CREATE ORDER
-    ===================================================== */
-
-    let orderNumber = createOrderNumber();
-
-    /*
-      Very small possibility of duplicate.
-      Generate again if one already exists.
-    */
-
-    while (
-      await Order.exists({
-        orderNumber,
-      })
-    ) {
-      orderNumber = createOrderNumber();
-    }
-
-    const order = await Order.create({
-      orderNumber,
-
-      cartId: String(cartId || "").trim(),
-
-      customer: {
-        firstName: String(customer.firstName).trim(),
-
-        lastName: String(customer.lastName).trim(),
-
-        email: String(customer.email).trim().toLowerCase(),
-
-        phone: String(customer.phone).trim(),
-      },
-
-      shippingAddress: {
-        address: String(shippingAddress.address).trim(),
-
-        apartment: String(shippingAddress.apartment || "").trim(),
-
-        city: String(shippingAddress.city).trim(),
-
-        state: String(shippingAddress.state).trim(),
-
-        pincode: String(shippingAddress.pincode).trim(),
-
-        country: String(shippingAddress.country || "India").trim(),
-      },
-
-      items: normalizedItems,
-
-      subtotal,
-
-      couponCode: applied?.coupon?.code || "",
-      discountType: applied?.coupon?.discountType || "",
-      discountValue: applied?.coupon?.discountValue || 0,
-      discountAmount,
-
-      shipping,
-
-      total,
-
-      paymentMethod: normalizedPaymentMethod,
-
-      paymentStatus,
-
-      orderStatus,
-
-      notes: String(notes || "").trim(),
-    });
-
-    return res.status(201).json({
-      success: true,
-
-      message: "Order created successfully",
-
-      order,
-    });
-  } catch (error) {
-    console.error("❌ CREATE ORDER ERROR:", error);
-
-    return res.status(500).json({
-      success: false,
-
-      message: "Unable to create order",
-
-      error: error.message,
-    });
-  }
-};
-
-/* =========================================================
-   GET ALL ORDERS
-
-   GET /api/orders
-========================================================= */
+// =====================================================
+// GET ALL ORDERS
+// GET /api/orders
+// =====================================================
 
 export const getOrders = async (req, res) => {
   try {
-    const orders = await Order.find({})
-      .sort({
-        createdAt: -1,
-      })
-      .lean();
+    console.log("====================================");
+    console.log("📦 GET /api/orders");
+    console.log("Fetching all orders...");
+    console.log("====================================");
 
-    return res.status(200).json({
-      success: true,
+    const orders = await Order.find({}).sort({ createdAt: -1 });
 
-      count: orders.length,
+    console.log(`✅ Orders found: ${orders.length}`);
 
-      orders,
-    });
+    res.status(200).json(orders);
   } catch (error) {
-    console.error("❌ GET ORDERS ERROR:", error);
+    console.error("❌ GET ORDERS ERROR:");
+    console.error(error);
 
-    return res.status(500).json({
+    res.status(500).json({
       success: false,
-
-      message: "Unable to load orders",
-
+      message: "Failed to fetch orders",
       error: error.message,
     });
   }
 };
 
-/* =========================================================
-   GET ONE ORDER
+// =====================================================
+// GET SINGLE ORDER
+// GET /api/orders/:id
+// =====================================================
 
-   GET /api/orders/:orderNumber
-========================================================= */
-
-export const getOrder = async (req, res) => {
+export const getOrderById = async (req, res) => {
   try {
-    const { orderNumber } = req.params;
+    console.log(`📦 GET /api/orders/${req.params.id}`);
 
-    const order = await Order.findOne({
-      orderNumber,
-    }).lean();
+    const order = await Order.findById(req.params.id);
 
     if (!order) {
       return res.status(404).json({
         success: false,
-
         message: "Order not found",
       });
     }
 
-    return res.status(200).json({
-      success: true,
-
-      order,
-    });
+    res.status(200).json(order);
   } catch (error) {
     console.error("❌ GET ORDER ERROR:", error);
 
-    return res.status(500).json({
+    res.status(500).json({
       success: false,
-
-      message: "Unable to load order",
-
+      message: "Failed to fetch order",
       error: error.message,
     });
   }
 };
 
-/* =========================================================
-   UPDATE ORDER STATUS
+// =====================================================
+// CREATE ORDER
+// POST /api/orders
+// =====================================================
 
-   PATCH /api/orders/:orderNumber/status
-========================================================= */
+export const addOrderItems = async (req, res) => {
+  try {
+    console.log("====================================");
+    console.log("🛒 POST /api/orders");
+    console.log("Creating new order...");
+    console.log("====================================");
+
+    console.log("📥 ORDER BODY:", req.body);
+
+    // =====================================================
+    // GET DATA FROM REQUEST
+    // =====================================================
+
+    const {
+      orderItems,
+      items,
+      shippingAddress,
+      paymentMethod,
+
+      itemsPrice,
+      subtotal,
+
+      shippingPrice,
+      shipping,
+
+      taxPrice,
+      tax,
+
+      totalPrice,
+      total,
+
+      customerName,
+      fullName,
+
+      email,
+
+      phone,
+      phoneNumber,
+
+      address,
+      landmark,
+      city,
+      state,
+
+      postalCode,
+      pincode,
+
+      country,
+    } = req.body;
+
+    // =====================================================
+    // CUSTOMER NAME
+    // =====================================================
+
+    const finalCustomerName = String(
+      customerName || fullName || shippingAddress?.fullName || "",
+    ).trim();
+
+    if (!finalCustomerName) {
+      return res.status(400).json({
+        success: false,
+        message: "Customer name is required. Guest checkout is not allowed.",
+      });
+    }
+
+    // =====================================================
+    // CUSTOMER EMAIL
+    // =====================================================
+
+    const finalEmail = email || shippingAddress?.email || "";
+
+    // =====================================================
+    // CUSTOMER PHONE
+    // =====================================================
+
+    const finalPhone = phone || phoneNumber || shippingAddress?.phone || "";
+
+    // =====================================================
+    // ADDRESS
+    // =====================================================
+
+    const finalAddress = address || shippingAddress?.address || "";
+
+    // =====================================================
+    // LANDMARK
+    // =====================================================
+
+    const finalLandmark = landmark || shippingAddress?.landmark || "";
+
+    // =====================================================
+    // CITY
+    // =====================================================
+
+    const finalCity = city || shippingAddress?.city || "";
+
+    // =====================================================
+    // STATE
+    // =====================================================
+
+    const finalState = state || shippingAddress?.state || "";
+
+    // =====================================================
+    // PINCODE
+    // =====================================================
+
+    const finalPincode =
+      postalCode ||
+      pincode ||
+      shippingAddress?.postalCode ||
+      shippingAddress?.pincode ||
+      "";
+
+    // =====================================================
+    // COUNTRY
+    // =====================================================
+
+    const finalCountry = country || shippingAddress?.country || "India";
+
+    // =====================================================
+    // ORDER ITEMS
+    // =====================================================
+    // Preserve all original item properties.
+    // This includes customDesign for Custom Lab hoodies.
+
+    const receivedItems = Array.isArray(orderItems)
+      ? orderItems
+      : Array.isArray(items)
+        ? items
+        : [];
+
+    if (!receivedItems.length) {
+      return res.status(400).json({
+        success: false,
+        message: "No order items",
+      });
+    }
+
+    const finalItems = receivedItems.map((item) => ({
+      ...item,
+
+      productId: String(item.productId || item.id || ""),
+
+      name: item.name || "Product",
+
+      image: item.image || "",
+
+      qty: Number(item.qty || item.quantity || 1),
+
+      quantity: Number(item.quantity || item.qty || 1),
+
+      price: Number(item.price || 0),
+
+      // IMPORTANT:
+      // Preserve the custom hoodie artwork and configuration.
+      customDesign: item.customDesign || null,
+    }));
+
+    // =====================================================
+    // VALIDATE ORDER ITEMS
+    // =====================================================
+
+    for (const item of finalItems) {
+      if (!item.productId) {
+        return res.status(400).json({
+          success: false,
+          message: `Product ID missing for ${item.name}`,
+        });
+      }
+
+      if (!Number.isFinite(item.price) || item.price < 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid price for ${item.name}`,
+        });
+      }
+
+      if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid quantity for ${item.name}`,
+        });
+      }
+
+      // Custom hoodie validation
+      if (item.customDesign?.isCustom === true) {
+        if (!item.customDesign.artworkUrl) {
+          return res.status(400).json({
+            success: false,
+            message: "Custom hoodie artwork is missing.",
+          });
+        }
+
+        if (!item.size) {
+          return res.status(400).json({
+            success: false,
+            message: "Custom hoodie size is missing.",
+          });
+        }
+      }
+    }
+
+    // =====================================================
+    // PRICES
+    // =====================================================
+
+    const finalSubtotal = Number(itemsPrice ?? subtotal ?? 0);
+
+    const finalShipping = Number(shippingPrice ?? shipping ?? 0);
+
+    const finalTax = Number(taxPrice ?? tax ?? 0);
+
+    const finalTotal = Number(totalPrice ?? total ?? 0);
+
+    if (
+      ![finalSubtotal, finalShipping, finalTax, finalTotal].every(
+        Number.isFinite,
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order amount.",
+      });
+    }
+
+    // =====================================================
+    // PAYMENT
+    // =====================================================
+
+    const finalPaymentMethod = paymentMethod || "COD";
+
+    // =====================================================
+    // SHIPPING ADDRESS
+    // =====================================================
+
+    const finalShippingAddress = {
+      fullName: finalCustomerName,
+      email: finalEmail,
+      phone: finalPhone,
+      address: finalAddress,
+      landmark: finalLandmark,
+      city: finalCity,
+      state: finalState,
+      postalCode: finalPincode,
+      country: finalCountry,
+    };
+
+    // =====================================================
+    // CREATE ORDER DATA
+    // =====================================================
+
+    const orderData = {
+      // CUSTOMER
+
+      customerName: finalCustomerName,
+
+      fullName: finalCustomerName,
+
+      email: finalEmail,
+
+      phone: finalPhone,
+
+      // ADDRESS
+
+      address: finalAddress,
+
+      landmark: finalLandmark,
+
+      city: finalCity,
+
+      state: finalState,
+
+      postalCode: finalPincode,
+
+      pincode: finalPincode,
+
+      country: finalCountry,
+
+      shippingAddress: finalShippingAddress,
+
+      // PAYMENT
+
+      paymentMethod: finalPaymentMethod,
+
+      // ITEMS
+      // Custom design information is preserved here.
+
+      orderItems: finalItems,
+
+      items: finalItems,
+
+      // PRICES
+
+      itemsPrice: finalSubtotal,
+
+      subtotal: finalSubtotal,
+
+      shippingPrice: finalShipping,
+
+      shipping: finalShipping,
+
+      taxPrice: finalTax,
+
+      tax: finalTax,
+
+      totalPrice: finalTotal,
+
+      total: finalTotal,
+
+      // STATUS
+
+      orderStatus: "Pending",
+
+      status: "Pending",
+    };
+
+    // =====================================================
+    // SAVE ORDER
+    // =====================================================
+
+    const order = new Order(orderData);
+
+    const createdOrder = await order.save();
+
+    // =====================================================
+    // SUCCESS LOGS
+    // =====================================================
+
+    console.log("====================================");
+    console.log("✅ ORDER CREATED");
+    console.log("ORDER ID:", createdOrder._id);
+    console.log("CUSTOMER:", finalCustomerName);
+    console.log("EMAIL:", finalEmail);
+    console.log("PHONE:", finalPhone);
+    console.log("TOTAL:", finalTotal);
+
+    console.log(
+      "CUSTOM ITEMS:",
+      finalItems.filter((item) => item.customDesign?.isCustom).length,
+    );
+
+    console.log("====================================");
+
+    // =====================================================
+    // RESPONSE
+    // =====================================================
+
+    res.status(201).json(createdOrder);
+  } catch (error) {
+    console.error("====================================");
+    console.error("❌ CREATE ORDER ERROR");
+    console.error(error);
+    console.error("====================================");
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to create order",
+      error: error.message,
+    });
+  }
+};
+
+// =====================================================
+// UPDATE ORDER STATUS
+// PUT /api/orders/:id/status
+// =====================================================
 
 export const updateOrderStatus = async (req, res) => {
   try {
-    const { orderNumber } = req.params;
+    const { status } = req.body;
 
-    const { orderStatus, paymentStatus } = req.body;
+    if (!status) {
+      return res.status(400).json({
+        success: false,
+        message: "Status is required",
+      });
+    }
 
-    const allowedOrderStatuses = [
-      "pending_payment",
-      "placed",
-      "confirmed",
-      "processing",
-      "shipped",
-      "delivered",
-      "cancelled",
-    ];
-
-    const allowedPaymentStatuses = ["pending", "paid", "failed", "refunded"];
-
-    const order = await Order.findOne({
-      orderNumber,
-    });
+    const order = await Order.findById(req.params.id);
 
     if (!order) {
       return res.status(404).json({
         success: false,
-
         message: "Order not found",
       });
     }
 
-    if (orderStatus) {
-      if (!allowedOrderStatuses.includes(orderStatus)) {
-        return res.status(400).json({
-          success: false,
+    // Support both fields
 
-          message: "Invalid order status",
-        });
-      }
+    order.orderStatus = status;
 
-      order.orderStatus = orderStatus;
-    }
+    order.status = status;
 
-    if (paymentStatus) {
-      if (!allowedPaymentStatuses.includes(paymentStatus)) {
-        return res.status(400).json({
-          success: false,
+    const updatedOrder = await order.save();
 
-          message: "Invalid payment status",
-        });
-      }
+    console.log(`✅ Order ${order._id} status updated to ${status}`);
 
-      order.paymentStatus = paymentStatus;
-    }
-
-    await order.save();
-
-    return res.status(200).json({
-      success: true,
-
-      message: "Order updated",
-
-      order,
-    });
+    res.status(200).json(updatedOrder);
   } catch (error) {
-    console.error("❌ UPDATE ORDER ERROR:", error);
+    console.error("❌ UPDATE ORDER STATUS ERROR:", error);
 
-    return res.status(500).json({
+    res.status(500).json({
       success: false,
-
-      message: "Unable to update order",
-
-      error: error.message,
-    });
-  }
-};
-
-/* =========================================================
-   REAL BEST SELLERS
-   ---------------------------------------------------------
-   This reads REAL orders from MongoDB.
-
-   Example:
-   GET /api/orders/best-sellers?limit=8
-
-   Result:
-   [
-     {
-       productId: "...",
-       name: "...",
-       image: "...",
-       totalSold: 23,
-       totalRevenue: 45000
-     }
-   ]
-========================================================= */
-
-export const getBestSellers = async (req, res) => {
-  try {
-    const requestedLimit = Number(req.query.limit || 8);
-
-    const limit = Math.min(50, Math.max(1, requestedLimit));
-
-    const bestSellers = await Order.aggregate([
-      /* ===============================================
-           DO NOT COUNT CANCELLED / UNPAID ORDERS
-        =============================================== */
-
-      {
-        $match: {
-          orderStatus: {
-            $in: ["placed", "confirmed", "processing", "shipped", "delivered"],
-          },
-        },
-      },
-
-      /*
-          Sort newest first so $first below uses
-          the newest product name/image/price saved
-          inside an order.
-        */
-
-      {
-        $sort: {
-          createdAt: -1,
-        },
-      },
-
-      /* ===============================================
-           ONE ORDER ITEM PER DOCUMENT
-        =============================================== */
-
-      {
-        $unwind: "$items",
-      },
-
-      /* ===============================================
-           IGNORE ITEMS WITHOUT PRODUCT ID
-        =============================================== */
-
-      {
-        $match: {
-          "items.productId": {
-            $nin: ["", null],
-          },
-        },
-      },
-
-      /* ===============================================
-           GROUP SAME PRODUCT
-        =============================================== */
-
-      {
-        $group: {
-          _id: "$items.productId",
-
-          totalSold: {
-            $sum: "$items.quantity",
-          },
-
-          totalRevenue: {
-            $sum: "$items.lineTotal",
-          },
-
-          name: {
-            $first: "$items.name",
-          },
-
-          image: {
-            $first: "$items.image",
-          },
-
-          price: {
-            $first: "$items.price",
-          },
-
-          lastSoldAt: {
-            $first: "$createdAt",
-          },
-
-          orderIds: {
-            $addToSet: "$_id",
-          },
-        },
-      },
-
-      /* ===============================================
-           COUNT ORDERS
-        =============================================== */
-
-      {
-        $addFields: {
-          orderCount: {
-            $size: "$orderIds",
-          },
-        },
-      },
-
-      /* ===============================================
-           MOST SOLD FIRST
-        =============================================== */
-
-      {
-        $sort: {
-          totalSold: -1,
-          totalRevenue: -1,
-        },
-      },
-
-      {
-        $limit: limit,
-      },
-
-      /* ===============================================
-           RESPONSE FORMAT
-        =============================================== */
-
-      {
-        $project: {
-          _id: 0,
-
-          productId: "$_id",
-
-          name: 1,
-
-          image: 1,
-
-          price: 1,
-
-          totalSold: 1,
-
-          totalRevenue: 1,
-
-          orderCount: 1,
-
-          lastSoldAt: 1,
-        },
-      },
-    ]);
-
-    return res.status(200).json({
-      success: true,
-
-      count: bestSellers.length,
-
-      bestSellers,
-    });
-  } catch (error) {
-    console.error("❌ BEST SELLERS ERROR:", error);
-
-    return res.status(500).json({
-      success: false,
-
-      message: "Unable to load best sellers",
-
+      message: "Failed to update order status",
       error: error.message,
     });
   }

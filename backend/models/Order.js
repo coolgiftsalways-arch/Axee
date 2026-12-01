@@ -1,285 +1,159 @@
 import mongoose from "mongoose";
 
-const orderItemSchema = new mongoose.Schema(
+const orderSchema = new mongoose.Schema(
   {
-    productId: {
+    // =====================================================
+    // CUSTOMER INFORMATION
+    // =====================================================
+
+    customerName: {
       type: String,
       default: "",
-    },
-
-    name: {
-      type: String,
-      required: true,
       trim: true,
     },
 
-    image: {
+    phone: {
       type: String,
       default: "",
+      trim: true,
     },
 
-    size: {
+    email: {
       type: String,
       default: "",
+      trim: true,
+      lowercase: true,
     },
 
-    color: {
+    // =====================================================
+    // DELIVERY ADDRESS
+    // =====================================================
+
+    address: {
       type: String,
       default: "",
+      trim: true,
     },
 
-    quantity: {
-      type: Number,
-      required: true,
-      min: 1,
-      default: 1,
-    },
-
-    price: {
-      type: Number,
-      required: true,
-      min: 0,
-    },
-
-    lineTotal: {
-      type: Number,
-      required: true,
-      min: 0,
-    },
-  },
-
-  {
-    _id: false,
-  },
-);
-
-const orderSchema = new mongoose.Schema(
-  {
-    orderNumber: {
-      type: String,
-      required: true,
-      unique: true,
-      index: true,
-    },
-
-    cartId: {
+    landmark: {
       type: String,
       default: "",
+      trim: true,
     },
 
-    customer: {
-      firstName: {
-        type: String,
-        required: true,
-        trim: true,
-      },
-
-      lastName: {
-        type: String,
-        required: true,
-        trim: true,
-      },
-
-      email: {
-        type: String,
-        required: true,
-        trim: true,
-        lowercase: true,
-      },
-
-      phone: {
-        type: String,
-        required: true,
-        trim: true,
-      },
+    city: {
+      type: String,
+      default: "",
+      trim: true,
     },
 
-    shippingAddress: {
-      address: {
-        type: String,
-        required: true,
-        trim: true,
-      },
-
-      apartment: {
-        type: String,
-        default: "",
-        trim: true,
-      },
-
-      city: {
-        type: String,
-        required: true,
-        trim: true,
-      },
-
-      state: {
-        type: String,
-        required: true,
-        trim: true,
-      },
-
-      pincode: {
-        type: String,
-        required: true,
-        trim: true,
-      },
-
-      country: {
-        type: String,
-        default: "India",
-        trim: true,
-      },
+    state: {
+      type: String,
+      default: "",
+      trim: true,
     },
+
+    pincode: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    country: {
+      type: String,
+      default: "India",
+      trim: true,
+    },
+
+    // =====================================================
+    // PAYMENT
+    // =====================================================
+
+    paymentMethod: {
+      type: String,
+      default: "cod",
+      trim: true,
+    },
+
+    // =====================================================
+    // ORDER PRODUCTS
+    // =====================================================
+    // Supports normal products and Custom Lab hoodies.
+    //
+    // Custom hoodie items can contain:
+    // - productId
+    // - name
+    // - image
+    // - size
+    // - color
+    // - quantity
+    // - price
+    // - lineTotal
+    // - customDesign
+    //
+    // customDesign contains:
+    // - isCustom
+    // - colourId
+    // - colourName
+    // - colourHex
+    // - frontImage
+    // - backImage
+    // - artworkUrl
+    // - artworkName
+    // - artworkPosition
+    // - previewSide
+    //
+    // Mixed array preserves all these properties without
+    // removing existing order item fields.
 
     items: {
-      type: [orderItemSchema],
-
-      validate: {
-        validator: (items) => Array.isArray(items) && items.length > 0,
-
-        message: "Order must contain at least one item.",
-      },
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
     },
+
+    // =====================================================
+    // ORDER AMOUNTS
+    // =====================================================
 
     subtotal: {
       type: Number,
-      required: true,
-      min: 0,
+      default: 0,
     },
 
     shipping: {
       type: Number,
       default: 0,
-      min: 0,
     },
 
-    /* =====================================================
-         COUPON
-      ===================================================== */
-
-    couponCode: {
-      type: String,
-      default: "",
-      trim: true,
-      uppercase: true,
-    },
-
-    discountType: {
-      type: String,
-
-      enum: ["", "percentage", "fixed"],
-
-      default: "",
-    },
-
-    discountValue: {
+    tax: {
       type: Number,
       default: 0,
-      min: 0,
-    },
-
-    discountAmount: {
-      type: Number,
-      default: 0,
-      min: 0,
     },
 
     total: {
       type: Number,
-      required: true,
-      min: 0,
+      default: 0,
     },
 
-    paymentMethod: {
-      type: String,
-
-      enum: ["upi", "card", "cod"],
-
-      required: true,
-    },
-
-    paymentStatus: {
-      type: String,
-
-      enum: ["pending", "partially_paid", "paid", "failed", "refunded"],
-
-      default: "pending",
-    },
-
-    /*
-      Set when the order is marked delivered.
-      The 30-day exchange window is counted from this date.
-    */
-    deliveredAt: {
-      type: Date,
-      default: null,
-    },
+    // =====================================================
+    // ORDER STATUS
+    // =====================================================
 
     orderStatus: {
       type: String,
-
-      enum: [
-        "pending_payment",
-        "placed",
-        "confirmed",
-        "processing",
-        "shipped",
-        "delivered",
-        "cancelled",
-      ],
-
-      default: "placed",
-    },
-
-    /* =====================================================
-         COD ADVANCE
-      ===================================================== */
-
-    codAdvanceRequired: {
-      type: Boolean,
-      default: false,
-    },
-
-    advancePercentage: {
-      type: Number,
-      default: 0,
-    },
-
-    advanceAmount: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-
-    balanceDueOnDelivery: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-
-    razorpayOrderId: {
-      type: String,
-      default: "",
-    },
-
-    razorpayPaymentId: {
-      type: String,
-      default: "",
-    },
-
-    notes: {
-      type: String,
-      default: "",
+      default: "Placed",
       trim: true,
     },
   },
-
   {
     timestamps: true,
   },
 );
 
-const Order = mongoose.models.Order || mongoose.model("Order", orderSchema);
+// =====================================================
+// ORDER MODEL
+// =====================================================
+
+const Order = mongoose.model("Order", orderSchema);
 
 export default Order;

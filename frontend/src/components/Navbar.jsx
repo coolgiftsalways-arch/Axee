@@ -749,6 +749,17 @@ function Navbar() {
             BEST SELLERS
           </NavLink>
 
+          {/* CUSTOM LAB */}
+          <NavLink
+            to="/custom-lab"
+            className={({ isActive }) =>
+              `ax-custom-lab-link ${isActive ? "active" : ""}`
+            }
+            onClick={closeAll}
+          >
+            CUSTOM LAB <span className="ax-custom-lab-badge">NEW</span>
+          </NavLink>
+
           {/* =================================================
               TRACK ORDER
           ================================================= */}
@@ -919,6 +930,21 @@ function Navbar() {
               ))}
             </div>
           </div>
+
+          {/* MOBILE CUSTOM LAB */}
+          <NavLink
+            to="/custom-lab"
+            onClick={closeAll}
+            className={({ isActive }) =>
+              `ax-mobile-custom-lab ${isActive ? "active" : ""}`
+            }
+          >
+            <i></i>
+            CUSTOM LAB
+            <span className="ax-nav-exchange-badge" aria-hidden="true">
+              NEW
+            </span>
+          </NavLink>
 
           {/* =================================================
               BEST SELLERS

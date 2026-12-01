@@ -1,40 +1,103 @@
 import mongoose from "mongoose";
 
 /* =========================================================
-   CART ITEM
+   CUSTOM DESIGN SCHEMA
+========================================================= */
+
+const customDesignSchema = new mongoose.Schema(
+  {
+    isCustom: {
+      type: Boolean,
+      default: false,
+    },
+
+    colourId: {
+      type: String,
+      default: "",
+    },
+
+    colourName: {
+      type: String,
+      default: "",
+    },
+
+    colourHex: {
+      type: String,
+      default: "",
+    },
+
+    frontImage: {
+      type: String,
+      default: "",
+    },
+
+    backImage: {
+      type: String,
+      default: "",
+    },
+
+    artworkUrl: {
+      type: String,
+      default: "",
+    },
+
+    artworkName: {
+      type: String,
+      default: "",
+    },
+
+    artworkPosition: {
+      x: {
+        type: Number,
+        default: 50,
+      },
+
+      y: {
+        type: Number,
+        default: 49,
+      },
+
+      scale: {
+        type: Number,
+        default: 22,
+      },
+    },
+
+    previewSide: {
+      type: String,
+      enum: ["front", "back"],
+      default: "front",
+    },
+  },
+  {
+    _id: false,
+  },
+);
+
+/* =========================================================
+   CART ITEM SCHEMA
 ========================================================= */
 
 const cartItemSchema = new mongoose.Schema(
   {
-    /*
-      Keep productId as String.
-
-      This supports:
-      - MongoDB ObjectId products
-      - local/static AXIEE products
-    */
     productId: {
       type: String,
       required: true,
-      trim: true,
     },
 
     name: {
       type: String,
       required: true,
-      trim: true,
     },
 
     category: {
       type: String,
       default: "",
-      trim: true,
     },
 
     price: {
       type: Number,
       required: true,
-      default: 0,
       min: 0,
     },
 
@@ -46,40 +109,42 @@ const cartItemSchema = new mongoose.Schema(
     size: {
       type: String,
       required: true,
-      trim: true,
+    },
+
+    color: {
+      type: String,
+      default: "",
     },
 
     quantity: {
       type: Number,
-      required: true,
       default: 1,
       min: 1,
       max: 10,
     },
+
+    // Custom Lab details
+    customDesign: {
+      type: customDesignSchema,
+      default: null,
+    },
   },
   {
-    _id: true,
+    timestamps: true,
   },
 );
 
 /* =========================================================
-   CART
+   CART SCHEMA
 ========================================================= */
 
 const cartSchema = new mongoose.Schema(
   {
-    /*
-      We are NOT using userId anymore.
-
-      Every browser/device gets a cartId stored in:
-      localStorage["axiee-cart-id"]
-    */
     cartId: {
       type: String,
       required: true,
       unique: true,
       index: true,
-      trim: true,
     },
 
     items: {
@@ -96,6 +161,6 @@ const cartSchema = new mongoose.Schema(
    MODEL
 ========================================================= */
 
-const Cart = mongoose.models.Cart || mongoose.model("Cart", cartSchema);
+const Cart = mongoose.model("Cart", cartSchema);
 
 export default Cart;

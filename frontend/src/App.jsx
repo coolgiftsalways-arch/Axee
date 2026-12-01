@@ -44,6 +44,7 @@ import TrackOrder from "./pages/TrackOrder.jsx";
 import Exchange from "./pages/Exchange.jsx";
 import ProductDetails from "./pages/ProductDetails.jsx";
 import Checkout from "./pages/Checkout.jsx";
+import CustomLab from "./pages/CustomLab.jsx";
 
 // LEGAL PAGES — UNBOUND CLOTHING
 import TermsAndConditions from "./pages/TermsAndConditions.jsx";
@@ -813,6 +814,10 @@ function Layout() {
               />
             }
           />
+
+          {/* CUSTOM LAB — PERSONALISE YOUR HOODIE */}
+
+          <Route path="/custom-lab" element={<CustomLab />} />
 
           {/* PRODUCT */}
 
