@@ -7,12 +7,6 @@ import { sendOrderEmails } from "../utils/orderEmail.js";
 const router = express.Router();
 
 /* =========================================================
-   PAYMENT CONFIGURATION
-========================================================= */
-
-const COD_ADVANCE = 99;
-
-/* =========================================================
    RAZORPAY INSTANCE
 ========================================================= */
 
@@ -52,58 +46,29 @@ router.get("/key", (req, res) => {
 });
 
 /* =========================================================
-   GET EXPECTED PAYMENT AMOUNT
+   EXPECTED PAYMENT AMOUNT
+   Razorpay is only for prepaid orders.
 ========================================================= */
 
 const getExpectedPayment = (order) => {
-  if (order.paymentIntent === "cod_advance") {
-    if (order.paymentMethod !== "cod") {
-      throw new Error("Invalid COD payment configuration.");
-    }
-
-    const advance = Number(order.codAdvance || COD_ADVANCE);
-
-    if (advance !== COD_ADVANCE) {
-      throw new Error("Invalid COD advance amount.");
-    }
-
-    if (Number(order.total) <= advance) {
-      throw new Error("Order total must be greater than the COD advance.");
-    }
-
-    return advance;
+  if (order.paymentIntent !== "full_payment" || order.paymentMethod === "cod") {
+    throw new Error("Only prepaid orders can be paid through Razorpay.");
   }
 
-  if (order.paymentIntent === "full_payment") {
-    if (order.paymentMethod === "cod") {
-      throw new Error("Invalid prepaid payment configuration.");
-    }
-
-    return Number(order.total);
-  }
-
-  throw new Error("Invalid payment intent.");
+  return Number(order.total);
 };
 
 /* =========================================================
    CREATE RAZORPAY ORDER
-
    POST /api/payments/create-order
 
-   COD:
-   Razorpay amount = ₹99
-
-   PREPAID:
-   Razorpay amount = complete discounted total
+   PREPAID ONLY:
+   Razorpay amount = complete discounted total.
 ========================================================= */
 
 router.post("/create-order", async (req, res) => {
   try {
     const { amount, receipt, notes = {} } = req.body || {};
-
-    /* ===============================================
-       INTERNAL ORDER VALIDATION
-    =============================================== */
 
     const internalOrderId = String(notes?.internalOrderId || "");
 
@@ -123,6 +88,16 @@ router.post("/create-order", async (req, res) => {
       });
     }
 
+    if (
+      internalOrder.paymentMethod === "cod" ||
+      internalOrder.paymentIntent !== "full_payment"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Cash on Delivery orders do not require online payment.",
+      });
+    }
+
     if (internalOrder.orderStatus !== "pending_payment") {
       return res.status(400).json({
         success: false,
@@ -137,10 +112,7 @@ router.post("/create-order", async (req, res) => {
       });
     }
 
-    /* ===============================================
-       DETERMINE SERVER-SIDE AMOUNT
-    =============================================== */
-
+    // Always use the amount stored in the internal order.
     const expectedAmount = getExpectedPayment(internalOrder);
 
     if (!Number.isFinite(expectedAmount) || expectedAmount <= 0) {
@@ -160,19 +132,10 @@ router.post("/create-order", async (req, res) => {
       });
     }
 
-    /* ===============================================
-       RAZORPAY INSTANCE
-    =============================================== */
-
     const razorpay = getRazorpay();
-
-    /* ===============================================
-       CREATE RAZORPAY ORDER
-    =============================================== */
 
     const razorpayOrder = await razorpay.orders.create({
       amount: Math.round(expectedAmount * 100),
-
       currency: "INR",
 
       receipt: String(
@@ -181,16 +144,10 @@ router.post("/create-order", async (req, res) => {
 
       notes: {
         internalOrderId: String(internalOrder._id),
-
         orderNumber: String(internalOrder.orderNumber || ""),
-
         paymentIntent: String(internalOrder.paymentIntent || ""),
       },
     });
-
-    /* ===============================================
-       SAVE RAZORPAY ORDER ID
-    =============================================== */
 
     internalOrder.razorpayOrderId = razorpayOrder.id;
 
@@ -205,11 +162,8 @@ router.post("/create-order", async (req, res) => {
 
     return res.status(200).json({
       success: true,
-
       order: razorpayOrder,
-
       amount: expectedAmount,
-
       internalOrderId: internalOrder._id,
     });
   } catch (error) {
@@ -217,7 +171,6 @@ router.post("/create-order", async (req, res) => {
 
     return res.status(error?.statusCode || 500).json({
       success: false,
-
       message:
         error?.error?.description ||
         error?.message ||
@@ -228,25 +181,16 @@ router.post("/create-order", async (req, res) => {
 
 /* =========================================================
    VERIFY RAZORPAY PAYMENT
-
    POST /api/payments/verify
 
-   COD:
-   Mark advance as paid.
-   Keep remaining balance due on delivery.
-
-   PREPAID:
-   Mark full payment as paid.
+   PREPAID ONLY:
+   Mark the full payment as paid.
 ========================================================= */
 
 router.post("/verify", async (req, res) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } =
       req.body || {};
-
-    /* ===============================================
-       VALIDATION
-    =============================================== */
 
     if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
       return res.status(400).json({
@@ -264,18 +208,13 @@ router.post("/verify", async (req, res) => {
       });
     }
 
-    /* ===============================================
-       VERIFY SIGNATURE
-    =============================================== */
-
+    // Verify Razorpay signature.
     const body = `${razorpay_order_id}|${razorpay_payment_id}`;
 
     const expectedSignature = crypto
       .createHmac("sha256", secret)
       .update(body)
       .digest("hex");
-
-    const expectedBuffer = Buffer.from(expectedSignature, "hex");
 
     let receivedBuffer;
 
@@ -288,6 +227,8 @@ router.post("/verify", async (req, res) => {
       });
     }
 
+    const expectedBuffer = Buffer.from(expectedSignature, "hex");
+
     if (
       receivedBuffer.length !== expectedBuffer.length ||
       !crypto.timingSafeEqual(expectedBuffer, receivedBuffer)
@@ -298,10 +239,7 @@ router.post("/verify", async (req, res) => {
       });
     }
 
-    /* ===============================================
-       FIND INTERNAL ORDER
-    =============================================== */
-
+    // Find the internal order.
     const internalOrder = await Order.findOne({
       razorpayOrderId: razorpay_order_id,
     });
@@ -313,18 +251,25 @@ router.post("/verify", async (req, res) => {
       });
     }
 
-    /* ===============================================
-       CHECK EXISTING PAYMENT
-    =============================================== */
+    // COD must never be verified through Razorpay.
+    if (
+      internalOrder.paymentMethod === "cod" ||
+      internalOrder.paymentIntent !== "full_payment"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Cash on Delivery orders cannot be verified through Razorpay.",
+      });
+    }
 
+    // Handle repeated verification safely.
     if (
       internalOrder.razorpayPaymentId === razorpay_payment_id &&
-      ["paid", "partially_paid"].includes(internalOrder.paymentStatus)
+      internalOrder.paymentStatus === "paid"
     ) {
       return res.status(200).json({
         success: true,
         message: "Payment was already verified.",
-
         order: {
           _id: internalOrder._id,
           orderNumber: internalOrder.orderNumber,
@@ -344,10 +289,7 @@ router.post("/verify", async (req, res) => {
       });
     }
 
-    /* ===============================================
-       VERIFY GATEWAY PAYMENT
-    =============================================== */
-
+    // Confirm payment directly with Razorpay.
     const razorpay = getRazorpay();
 
     const gatewayPayment = await razorpay.payments.fetch(razorpay_payment_id);
@@ -366,58 +308,28 @@ router.post("/verify", async (req, res) => {
       });
     }
 
-    /* ===============================================
-       UPDATE ORDER AFTER SUCCESSFUL PAYMENT
-    =============================================== */
-
+    // Update order after successful payment.
     internalOrder.razorpayPaymentId = razorpay_payment_id;
-
     internalOrder.amountPaidNow = expectedAmount;
 
     internalOrder.orderStatus = "placed";
+    internalOrder.status = "Placed";
+    internalOrder.paymentStatus = "paid";
 
-    if (internalOrder.paymentIntent === "cod_advance") {
-      const remainingBalance = Math.max(
-        0,
-        Number(internalOrder.total) - expectedAmount,
-      );
-
-      internalOrder.codAdvance = expectedAmount;
-
-      internalOrder.codBalance = remainingBalance;
-
-      internalOrder.amountDueAtDelivery = remainingBalance;
-
-      internalOrder.balanceDueOnDelivery = remainingBalance;
-
-      internalOrder.paymentStatus = "partially_paid";
-    } else {
-      internalOrder.codAdvance = 0;
-
-      internalOrder.codBalance = 0;
-
-      internalOrder.amountDueAtDelivery = 0;
-
-      internalOrder.balanceDueOnDelivery = 0;
-
-      internalOrder.paymentStatus = "paid";
-    }
+    // Prepaid orders have no COD balance.
+    internalOrder.codAdvance = 0;
+    internalOrder.codBalance = 0;
+    internalOrder.amountDueAtDelivery = 0;
+    internalOrder.balanceDueOnDelivery = 0;
 
     await internalOrder.save();
 
-    /* ===============================================
-       SEND ORDER EMAILS
-    =============================================== */
-
+    // Send order confirmation emails.
     try {
       await sendOrderEmails(internalOrder);
     } catch (emailError) {
       console.error("ORDER EMAIL ERROR:", emailError);
     }
-
-    /* ===============================================
-       SUCCESS RESPONSE
-    =============================================== */
 
     console.log("PAYMENT VERIFIED:", {
       razorpayOrderId: razorpay_order_id,
@@ -429,30 +341,19 @@ router.post("/verify", async (req, res) => {
 
     return res.status(200).json({
       success: true,
-
       message: "Payment verified successfully.",
-
       paymentId: razorpay_payment_id,
-
       razorpayOrderId: razorpay_order_id,
 
       order: {
         _id: internalOrder._id,
-
         orderNumber: internalOrder.orderNumber,
-
         total: internalOrder.total,
-
         amountPaidNow: internalOrder.amountPaidNow,
-
         codAdvance: internalOrder.codAdvance,
-
         codBalance: internalOrder.codBalance,
-
         amountDueAtDelivery: internalOrder.amountDueAtDelivery,
-
         paymentStatus: internalOrder.paymentStatus,
-
         orderStatus: internalOrder.orderStatus,
       },
     });
@@ -461,7 +362,6 @@ router.post("/verify", async (req, res) => {
 
     return res.status(500).json({
       success: false,
-
       message: error?.message || "Payment verification failed.",
     });
   }

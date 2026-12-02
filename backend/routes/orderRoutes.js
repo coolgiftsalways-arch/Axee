@@ -116,7 +116,8 @@ const makeOrderNumber = () => {
    POST /api/orders
 
    COD:
-   25% discount + ₹99 Razorpay advance.
+   No discount + no advance payment.
+   Full amount is due on delivery.
 
    PREPAID:
    40% discount + full Razorpay payment.
@@ -182,7 +183,7 @@ router.post("/", async (req, res) => {
     const isCOD = paymentMethod === "cod";
 
     if (
-      (isCOD && paymentIntent !== "cod_advance") ||
+      (isCOD && paymentIntent !== "cod") ||
       (!isCOD &&
         (paymentIntent !== "full_payment" ||
           !["razorpay", "upi", "card"].includes(paymentMethod)))
@@ -244,8 +245,8 @@ router.post("/", async (req, res) => {
       0,
     );
 
-    const shipping = 0;
-    const tax = 0;
+    const shipping = subtotal > 499 ? 0 : 40;
+    const tax = Math.round(subtotal * 0.05);
 
     const originalTotal = Math.max(0, subtotal + shipping + tax);
 
@@ -253,15 +254,19 @@ router.post("/", async (req, res) => {
     let appliedCoupon = null;
     let couponDiscount = 0;
 
-    if (String(couponCode || "").trim()) {
+    if (isCOD && String(couponCode || "").trim()) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Coupons and promotional offers are not available with Cash on Delivery.",
+      });
+    }
+
+    if (!isCOD && String(couponCode || "").trim()) {
       const couponResult = await validateCouponForOrder({
         code: couponCode,
         subtotal,
-        paymentMethod: isCOD
-          ? "cod"
-          : paymentMethod === "razorpay"
-            ? "upi"
-            : paymentMethod,
+        paymentMethod: paymentMethod === "razorpay" ? "upi" : paymentMethod,
         email: customer.email,
         phone: customer.phone,
       });
@@ -278,11 +283,12 @@ router.post("/", async (req, res) => {
       couponDiscount = Math.max(0, Number(couponResult.discountAmount || 0));
     }
 
-    // PROMOTIONAL DISCOUNT
-    const promoPercentage = isCOD ? 25 : 40;
+    // ONLY PREPAID ORDERS RECEIVE THE 40% PROMOTIONAL DISCOUNT.
+    const promoPercentage = isCOD ? 0 : 40;
 
-    const promoDiscount =
-      Math.round(((originalTotal * promoPercentage) / 100) * 100) / 100;
+    const promoDiscount = isCOD
+      ? 0
+      : Math.round(((originalTotal * promoPercentage) / 100) * 100) / 100;
 
     const totalDiscount = Math.min(
       originalTotal,
@@ -294,22 +300,12 @@ router.post("/", async (req, res) => {
       Number((originalTotal - totalDiscount).toFixed(2)),
     );
 
-    // COD ADVANCE
-    const codAdvanceRequired = isCOD;
+    // COD ORDERS ARE PLACED WITHOUT AN ONLINE ADVANCE.
+    const codAdvanceRequired = false;
     const advancePercentage = 0;
-    const advanceAmount = isCOD ? 99 : 0;
-
-    if (isCOD && total <= 99) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "The discounted COD total must be more than ₹99 to collect the advance online. Please choose prepaid payment or update your bag.",
-      });
-    }
-
-    const codBalance = isCOD ? Number((total - 99).toFixed(2)) : 0;
-
-    const paymentAmount = isCOD ? 99 : total;
+    const advanceAmount = 0;
+    const codBalance = isCOD ? total : 0;
+    const paymentAmount = isCOD ? 0 : total;
 
     // CREATE ORDER
     const order = await Order.create({
@@ -360,7 +356,6 @@ router.post("/", async (req, res) => {
       shipping,
       tax,
       originalTotal,
-
       discount: totalDiscount,
       discountAmount: totalDiscount,
       discountPercentage: promoPercentage,
@@ -375,7 +370,7 @@ router.post("/", async (req, res) => {
       totalPrice: total,
 
       paymentMethod: isCOD ? "cod" : "razorpay",
-      paymentIntent,
+      paymentIntent: isCOD ? "cod" : "full_payment",
 
       paymentStatus: "pending",
 
@@ -383,27 +378,37 @@ router.post("/", async (req, res) => {
       advancePercentage,
       advanceAmount,
 
-      codAdvance: isCOD ? 99 : 0,
+      codAdvance: 0,
       codBalance,
 
       amountPaidNow: 0,
-      amountDueAtDelivery: codBalance,
-      balanceDueOnDelivery: codBalance,
+      amountDueAtDelivery: isCOD ? total : 0,
+      balanceDueOnDelivery: isCOD ? total : 0,
 
-      orderStatus: "pending_payment",
-      status: "Pending",
+      orderStatus: isCOD ? "placed" : "pending_payment",
+      status: isCOD ? "Placed" : "Pending",
 
       notes: String(notes || "").trim(),
     });
+
+    // Send confirmation emails immediately for COD orders.
+    if (isCOD) {
+      try {
+        await sendOrderEmails(order);
+      } catch (emailError) {
+        console.error("COD ORDER EMAIL ERROR:", emailError);
+      }
+    }
 
     // RESPONSE
     return res.status(201).json({
       success: true,
 
-      message:
-        "Order saved. Complete the Razorpay payment to confirm your order.",
+      message: isCOD
+        ? "Your Cash on Delivery order has been placed successfully."
+        : "Order saved. Complete the Razorpay payment to confirm your order.",
 
-      paymentRequired: true,
+      paymentRequired: !isCOD,
       paymentAmount,
       paymentIntent,
 
@@ -478,6 +483,7 @@ router.get("/", requireAdmin, async (_req, res) => {
     });
   }
 });
+
 /* =========================================================
    BEST SELLERS
    GET /api/orders/best-sellers
@@ -502,13 +508,7 @@ router.get("/best-sellers", async (req, res) => {
       {
         $match: {
           orderStatus: {
-            $in: [
-              "placed",
-              "confirmed",
-              "processing",
-              "shipped",
-              "delivered",
-            ],
+            $in: ["placed", "confirmed", "processing", "shipped", "delivered"],
           },
         },
       },
@@ -640,359 +640,65 @@ router.delete("/customer", requireAdmin, async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const phone = normalizePhone(req.body?.phone);
 
-    if (!name || !email || !phone) {
+    if (!name && !email && !phone) {
       return res.status(400).json({
         success: false,
-        message: "Customer name, email and phone are required.",
+        message: "Customer name, email, or phone is required.",
       });
     }
 
-    const possibleOrders = await Order.find({
-      "customer.email": email,
-    }).select("_id customer orderNumber total items createdAt");
+    const allOrders = await Order.find({}).select(
+      "_id customer customerName fullName email phone shippingAddress",
+    );
 
-    const matchedOrders = possibleOrders.filter((order) => {
-      const orderName = normalizeCustomerName(order);
-      const orderEmail = normalizeEmail(order?.customer?.email);
-      const orderPhone = normalizePhone(order?.customer?.phone);
+    const matchingOrders = allOrders.filter((order) => {
+      const orderName =
+        normalizeCustomerName(order) ||
+        normalizeText(order.customerName || order.fullName);
+
+      const orderEmail = normalizeEmail(
+        order.customer?.email || order.email || order.shippingAddress?.email,
+      );
+
+      const orderPhone = normalizePhone(
+        order.customer?.phone || order.phone || order.shippingAddress?.phone,
+      );
 
       return (
-        orderName === name &&
-        orderEmail === email &&
-        orderPhone === phone
+        (name && orderName === name) ||
+        (email && orderEmail === email) ||
+        (phone && orderPhone === phone)
       );
     });
 
-    if (matchedOrders.length === 0) {
+    if (!matchingOrders.length) {
       return res.status(404).json({
         success: false,
-        message: "Customer orders not found.",
+        message: "No orders found for this customer.",
       });
     }
 
-    const orderIds = matchedOrders.map((order) => order._id);
+    const ids = matchingOrders.map((order) => order._id);
 
-    const deletedRevenue = matchedOrders.reduce(
-      (total, order) => total + Number(order.total || 0),
-      0,
-    );
-
-    const deletedItems = matchedOrders.reduce((total, order) => {
-      const itemCount = Array.isArray(order.items)
-        ? order.items.reduce(
-            (itemTotal, item) =>
-              itemTotal + Number(item?.quantity || 1),
-            0,
-          )
-        : 0;
-
-      return total + itemCount;
-    }, 0);
-
-    const result = await Order.deleteMany({
-      _id: {
-        $in: orderIds,
-      },
+    const deleted = await Order.deleteMany({
+      _id: { $in: ids },
     });
 
     return res.status(200).json({
       success: true,
-
-      message: "Customer and all matching orders deleted successfully.",
-
-      deletedCustomer: {
-        name,
-        email,
-        phone,
-      },
-
-      deletedOrders: Number(result.deletedCount || 0),
-      deletedItems,
-      deletedRevenue,
+      message: "Customer orders deleted successfully.",
+      deletedCount: deleted.deletedCount,
     });
   } catch (error) {
     console.error("❌ Delete customer error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to delete customer.",
+      message: "Failed to delete customer orders.",
       error: error.message,
     });
   }
-});
-/* =========================================================
-   TRACK ORDER
-   GET /api/orders/track/:orderNumber
-========================================================= */
-
-router.get("/track/:orderNumber", async (req, res) => {
-  try {
-    const orderNumber = String(
-      req.params.orderNumber || "",
-    ).trim();
-
-    if (!orderNumber) {
-      return res.status(400).json({
-        success: false,
-        message: "Order number is required.",
-      });
-    }
-
-    // FIND ORDER
-    const order = await Order.findOne({
-      orderNumber,
-    }).lean();
-
-    if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: "Order not found.",
-      });
-    }
-
-    // FIND SHIPROCKET SHIPMENT
-    const shipment = await ShiprocketShipment.findOne({
-      orderId: order._id,
-    }).lean();
-
-    // CUSTOMER NAME
-    const customerName = [
-      order?.customer?.firstName,
-      order?.customer?.lastName,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .trim();
-
-    // DESTINATION
-    const destination = [
-      order?.shippingAddress?.city,
-      order?.shippingAddress?.state,
-      order?.shippingAddress?.country || "India",
-    ]
-      .filter(Boolean)
-      .join(", ");
-
-    // SHIPROCKET STATUS
-    const shippingStatus = shipment?.status || "not_sent";
-
-    const currentStatus =
-      shipment?.currentStatus ||
-      shipment?.shipmentStatus ||
-      shippingStatus;
-
-    // STATUS STEP
-    let trackingStep = 1;
-
-    const normalizedStatus = String(currentStatus || "")
-      .trim()
-      .toUpperCase();
-
-    const normalizedLocal = String(shippingStatus || "")
-      .trim()
-      .toLowerCase();
-
-    if (
-      normalizedLocal === "delivered" ||
-      normalizedStatus.includes("DELIVERED")
-    ) {
-      trackingStep = 8;
-    } else if (normalizedStatus.includes("OUT FOR DELIVERY")) {
-      trackingStep = 7;
-    } else if (
-      normalizedLocal === "in_transit" ||
-      normalizedStatus.includes("IN TRANSIT")
-    ) {
-      trackingStep = 6;
-    } else if (
-      normalizedStatus.includes("REACHED DESTINATION") ||
-      normalizedStatus.includes("DESTINATION HUB")
-    ) {
-      trackingStep = 6;
-    } else if (
-      normalizedStatus.includes("FLIGHT") ||
-      normalizedStatus.includes("AIR TRANSIT")
-    ) {
-      trackingStep = 5;
-    } else if (normalizedStatus.includes("HUB")) {
-      trackingStep = 4;
-    } else if (
-      normalizedLocal === "pickup_scheduled" ||
-      normalizedStatus.includes("PICKED") ||
-      normalizedStatus.includes("PICKUP")
-    ) {
-      trackingStep = 3;
-    } else if (
-      normalizedLocal === "awb_assigned" ||
-      normalizedLocal === "order_created" ||
-      order.orderStatus === "processing" ||
-      order.orderStatus === "confirmed"
-    ) {
-      trackingStep = 2;
-    }
-
-    // ESTIMATED DELIVERY
-    const estimatedDelivery =
-      shipment?.tracking?.tracking_data?.etd ||
-      shipment?.tracking?.etd ||
-      shipment?.lastWebhookPayload?.etd ||
-      null;
-
-    // RESPONSE
-    return res.status(200).json({
-      success: true,
-
-      order: {
-        _id: order._id,
-        orderNumber: order.orderNumber,
-
-        customerName,
-
-        phone: order?.customer?.phone || "",
-        email: order?.customer?.email || "",
-
-        destination,
-
-        city: order?.shippingAddress?.city || "",
-        state: order?.shippingAddress?.state || "",
-        country: order?.shippingAddress?.country || "India",
-
-        orderStatus: order.orderStatus,
-        paymentStatus: order.paymentStatus,
-        paymentMethod: order.paymentMethod,
-
-        total: Number(order.total || 0),
-
-        createdAt: order.createdAt,
-
-        items: order.items || [],
-      },
-
-      shipping: {
-        available: Boolean(shipment),
-
-        status: shippingStatus,
-        currentStatus,
-
-        currentStatusId: shipment?.currentStatusId ?? null,
-
-        shipmentStatus: shipment?.shipmentStatus || "",
-
-        shipmentStatusId: shipment?.shipmentStatusId ?? null,
-
-        trackingStep,
-
-        awb: shipment?.awb || "",
-
-        courier: shipment?.courierName || "",
-
-        courierId: shipment?.courierId || "",
-
-        shiprocketOrderId: shipment?.shiprocketOrderId || "",
-
-        shipmentId: shipment?.shipmentId || "",
-
-        pickupScheduled: Boolean(shipment?.pickupScheduled),
-
-        pickupScheduledAt: shipment?.pickupScheduledAt || null,
-
-        labelUrl: shipment?.labelUrl || "",
-
-        estimatedDelivery,
-
-        tracking: shipment?.tracking || null,
-
-        lastWebhookAt: shipment?.lastWebhookAt || null,
-      },
-    });
-  } catch (error) {
-    console.error("❌ Track order error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to track order.",
-      error: error.message,
-    });
-  }
-});
-/* =========================================================
-   UPDATE ORDER STATUS
-========================================================= */
-
-router.patch("/:id/status", requireAdmin, async (req, res) => {
-  try {
-    const allowedStatuses = [
-      "pending_payment",
-      "placed",
-      "confirmed",
-      "processing",
-      "shipped",
-      "delivered",
-      "cancelled",
-    ];
-
-    const { orderStatus } = req.body;
-
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid order ID.",
-      });
-    }
-
-    if (!allowedStatuses.includes(orderStatus)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid order status.",
-      });
-    }
-
-    const statusUpdate = { orderStatus };
-
-    // Remember delivery date for the 30-day exchange window.
-    if (orderStatus === "delivered") {
-      const existing = await Order.findById(req.params.id)
-        .select("deliveredAt")
-        .lean();
-
-      if (existing && !existing.deliveredAt) {
-        statusUpdate.deliveredAt = new Date();
-      }
-    }
-
-    const order = await Order.findByIdAndUpdate(
-      req.params.id,
-      statusUpdate,
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-
-    if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: "Order not found.",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Order status updated.",
-      order,
-    });
-  } catch (error) {
-    console.error("❌ Update order status error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update order status.",
-      error: error.message,
-    });
-  }
-});
-
-/* =========================================================
+});/* =========================================================
    DELETE SINGLE ORDER
 ========================================================= */
 

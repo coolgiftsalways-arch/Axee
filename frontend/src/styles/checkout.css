@@ -1483,3 +1483,168 @@
           justify-self: end;
      }
 }
+
+/* UNBOUND CHECKOUT — PAYMENT PANEL POLISH */
+.ax-checkout-card {
+     isolation: isolate;
+}
+
+.ax-checkout-payment-list {
+     padding-bottom: 18px;
+}
+
+.ax-checkout-payment-option {
+     min-height: 82px;
+     border-color: rgba(255, 255, 255, .11);
+     background: linear-gradient(110deg, rgba(255, 255, 255, .025), rgba(255, 255, 255, .008));
+}
+
+.ax-checkout-payment-option.active {
+     border-color: rgba(207, 255, 36, .72);
+     background: radial-gradient(circle at 0 50%, rgba(207, 255, 36, .10), transparent 45%), linear-gradient(110deg, rgba(207, 255, 36, .065), rgba(207, 255, 36, .012));
+     box-shadow: inset 3px 0 0 #cfff24, 0 8px 28px rgba(0, 0, 0, .18);
+}
+
+.ax-checkout-payment-copy strong {
+     color: #f8f8f2;
+     font-size: 12px;
+     letter-spacing: .045em;
+}
+
+.ax-checkout-payment-copy small {
+     color: rgba(255, 255, 255, .48);
+     font-size: 10px;
+}
+
+.ax-checkout-payment-message {
+     position: relative;
+     margin: 0 30px 18px;
+     padding: 16px 18px 16px 20px;
+     border: 1px solid rgba(207, 255, 36, .28);
+     border-radius: 12px;
+     background: linear-gradient(105deg, rgba(207, 255, 36, .085), rgba(207, 255, 36, .018) 72%), rgba(8, 10, 3, .75);
+     color: rgba(255, 255, 255, .76);
+     font-size: 11px;
+     line-height: 1.7;
+     box-shadow: inset 3px 0 0 #cfff24;
+}
+
+.ax-checkout-payment-message.is-cod {
+     border-color: rgba(255, 255, 255, .17);
+     background: linear-gradient(105deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .012) 72%), rgba(8, 8, 8, .8);
+     box-shadow: inset 3px 0 0 rgba(255, 255, 255, .55);
+}
+
+.ax-checkout-payment-message strong {
+     display: block;
+     margin-bottom: 5px;
+     color: #cfff24;
+     font-size: 10px;
+     font-weight: 700;
+     letter-spacing: .12em;
+}
+
+.ax-checkout-payment-message.is-cod strong {
+     color: #f4f4ed;
+}
+
+.ax-checkout-payment-message div+div {
+     margin-top: 2px;
+}
+
+.ax-checkout-delivery-estimate {
+     margin: 0 30px 16px;
+     padding: 16px 18px;
+     border-radius: 12px;
+}
+
+.ax-checkout-online-note {
+     margin: 0 30px 24px;
+     padding: 13px 15px;
+     border-radius: 10px;
+     background: rgba(207, 255, 36, .025);
+}
+
+.ax-checkout-card-head {
+     background: linear-gradient(90deg, rgba(255, 255, 255, .018), transparent);
+}
+
+.ax-checkout-summary-sticky {
+     border-color: rgba(207, 255, 36, .17);
+}
+
+.ax-checkout-summary-head {
+     background: linear-gradient(90deg, rgba(207, 255, 36, .055), transparent);
+}
+
+.ax-checkout-total strong {
+     color: #cfff24;
+}
+
+.ax-checkout-place,
+.ax-checkout-place-mobile {
+     min-height: 58px;
+     border-radius: 10px;
+     background: #cfff24;
+     box-shadow: 0 8px 28px rgba(207, 255, 36, .08);
+}
+
+.ax-checkout-place:hover:not(:disabled),
+.ax-checkout-place-mobile:hover:not(:disabled) {
+     box-shadow: 0 0 24px rgba(207, 255, 36, .25);
+}
+
+@media (max-width: 620px) {
+     .ax-checkout-payment-list {
+          padding: 18px 16px 16px;
+     }
+
+     .ax-checkout-payment-option {
+          min-height: 76px;
+          padding: 12px 13px;
+          grid-template-columns: 18px 38px minmax(0, 1fr);
+          gap: 11px;
+     }
+
+     .ax-checkout-payment-copy strong {
+          font-size: 10px;
+     }
+
+     .ax-checkout-payment-copy small {
+          font-size: 9px;
+     }
+
+     .ax-checkout-payment-message {
+          margin: 0 16px 15px;
+          padding: 13px 14px 13px 16px;
+          font-size: 10px;
+     }
+
+     .ax-checkout-delivery-estimate {
+          margin: 0 16px 14px;
+          padding: 12px 13px;
+     }
+
+     .ax-checkout-online-note {
+          margin: 0 16px 18px;
+          padding: 11px 12px;
+          font-size: 9px;
+     }
+
+     .ax-checkout-card-head {
+          padding-left: 17px;
+          padding-right: 17px;
+     }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+     .ax-checkout-page *,
+     .ax-checkout-page *::before,
+     .ax-checkout-page *::after {
+          scroll-behavior: auto !important;
+          animation-duration: .01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: .01ms !important;
+     }
+}

@@ -101,11 +101,13 @@ export default function Payment() {
 
     const paymentIntent = pending.paymentIntent;
 
-    const paymentMethod = paymentIntent === "cod_advance" ? "cod" : "razorpay";
-
-    if (!["cod_advance", "full_payment"].includes(paymentIntent)) {
-      throw new Error("Invalid payment selection.");
+    if (paymentIntent !== "full_payment" || pending.paymentMethod === "cod") {
+      throw new Error(
+        "Cash on Delivery orders do not require online payment. Please return to checkout.",
+      );
     }
+
+    const paymentMethod = "razorpay";
 
     const items = Array.isArray(pending.items)
       ? pending.items
@@ -209,10 +211,7 @@ export default function Payment() {
       JSON.stringify({
         ...internalOrder,
         paymentId: razorpayResponse.razorpay_payment_id,
-        paymentStatus:
-          internalOrder.paymentIntent === "cod_advance"
-            ? "partially_paid"
-            : "paid",
+        paymentStatus: "paid",
       }),
     );
 
@@ -252,10 +251,7 @@ export default function Payment() {
 
         name: "UNBOUND",
 
-        description:
-          internalOrder.paymentIntent === "cod_advance"
-            ? "COD Order Confirmation Advance"
-            : "UNBOUND Prepaid Order",
+        description: "UNBOUND Prepaid Order",
 
         order_id: razorpayOrder.id,
 
@@ -315,9 +311,16 @@ export default function Payment() {
 
       const { pending, checkout } = getPendingOrder();
 
-      const isCOD = pending.paymentIntent === "cod_advance";
+      if (
+        pending.paymentIntent !== "full_payment" ||
+        pending.paymentMethod === "cod"
+      ) {
+        throw new Error(
+          "COD orders are placed directly and do not require Razorpay.",
+        );
+      }
 
-      setPaymentMode(isCOD ? "cod" : "prepaid");
+      setPaymentMode("prepaid");
 
       // Load Razorpay
       const scriptLoaded = await loadRazorpayScript();
@@ -352,10 +355,6 @@ export default function Payment() {
 
       if (!Number.isFinite(amount) || amount <= 0) {
         throw new Error("Invalid payment amount.");
-      }
-
-      if (isCOD && Math.abs(amount - 99) > 0.001) {
-        throw new Error("COD advance must be exactly ₹99.");
       }
 
       setPaymentAmount(amount);
@@ -475,9 +474,7 @@ export default function Payment() {
             <div>
               <span>PAYMENT TYPE</span>
 
-              <strong>
-                {paymentMode === "cod" ? "COD ADVANCE" : "FULL PREPAID"}
-              </strong>
+              <strong>FULL PREPAID</strong>
             </div>
 
             <div>
@@ -487,19 +484,6 @@ export default function Payment() {
                 ₹{paymentAmount.toLocaleString("en-IN")}
               </strong>
             </div>
-
-            {paymentMode === "cod" && order && (
-              <div>
-                <span>BALANCE ON DELIVERY</span>
-
-                <strong>
-                  ₹
-                  {Number(order.balanceDueOnDelivery || 0).toLocaleString(
-                    "en-IN",
-                  )}
-                </strong>
-              </div>
-            )}
 
             {order?.orderNumber && (
               <div>

@@ -30,33 +30,14 @@ const shippingAddressSchema = new mongoose.Schema(
 
 const orderSchema = new mongoose.Schema(
   {
-    orderNumber: {
-      type: String,
-      default: "",
-      trim: true,
-      index: true,
-    },
+    orderNumber: { type: String, default: "", trim: true, index: true },
+    cartId: { type: String, default: "", trim: true },
 
-    cartId: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    customer: {
-      type: customerSchema,
-      default: () => ({}),
-    },
-
+    customer: { type: customerSchema, default: () => ({}) },
     customerName: { type: String, default: "", trim: true },
     fullName: { type: String, default: "", trim: true },
     phone: { type: String, default: "", trim: true },
-    email: {
-      type: String,
-      default: "",
-      trim: true,
-      lowercase: true,
-    },
+    email: { type: String, default: "", trim: true, lowercase: true },
 
     shippingAddress: {
       type: shippingAddressSchema,
@@ -81,7 +62,7 @@ const orderSchema = new mongoose.Schema(
 
     paymentIntent: {
       type: String,
-      enum: ["cod_advance", "full_payment", ""],
+      enum: ["cod", "cod_advance", "full_payment", ""],
       default: "",
     },
 
@@ -92,43 +73,22 @@ const orderSchema = new mongoose.Schema(
       lowercase: true,
     },
 
-    razorpayOrderId: {
-      type: String,
-      default: "",
-      trim: true,
-      index: true,
-    },
+    razorpayOrderId: { type: String, default: "", trim: true, index: true },
+    razorpayPaymentId: { type: String, default: "", trim: true },
 
-    razorpayPaymentId: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    items: {
-      type: [mongoose.Schema.Types.Mixed],
-      default: [],
-    },
-
-    orderItems: {
-      type: [mongoose.Schema.Types.Mixed],
-      default: [],
-    },
+    items: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    orderItems: { type: [mongoose.Schema.Types.Mixed], default: [] },
 
     subtotal: { type: Number, default: 0, min: 0 },
     itemsPrice: { type: Number, default: 0, min: 0 },
-
     shipping: { type: Number, default: 0, min: 0 },
     shippingPrice: { type: Number, default: 0, min: 0 },
-
     tax: { type: Number, default: 0, min: 0 },
     taxPrice: { type: Number, default: 0, min: 0 },
-
     originalTotal: { type: Number, default: 0, min: 0 },
 
     discount: { type: Number, default: 0, min: 0 },
     discountAmount: { type: Number, default: 0, min: 0 },
-
     discountPercentage: {
       type: Number,
       default: 0,
@@ -149,36 +109,16 @@ const orderSchema = new mongoose.Schema(
     total: { type: Number, default: 0, min: 0 },
     totalPrice: { type: Number, default: 0, min: 0 },
 
-    // COD advance payment details
-    codAdvanceRequired: {
-      type: Boolean,
-      default: false,
-    },
-
-    advancePercentage: {
-      type: Number,
-      default: 0,
-      min: 0,
-      max: 100,
-    },
-
+    // Legacy COD advance fields retained for existing orders.
+    // New COD orders must have zero advance payment.
+    codAdvanceRequired: { type: Boolean, default: false },
+    advancePercentage: { type: Number, default: 0, min: 0, max: 100 },
     advanceAmount: { type: Number, default: 0, min: 0 },
     codAdvance: { type: Number, default: 0, min: 0 },
     codBalance: { type: Number, default: 0, min: 0 },
-
     amountPaidNow: { type: Number, default: 0, min: 0 },
-
-    amountDueAtDelivery: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-
-    balanceDueOnDelivery: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
+    amountDueAtDelivery: { type: Number, default: 0, min: 0 },
+    balanceDueOnDelivery: { type: Number, default: 0, min: 0 },
 
     orderStatus: {
       type: String,
@@ -187,22 +127,9 @@ const orderSchema = new mongoose.Schema(
       lowercase: true,
     },
 
-    status: {
-      type: String,
-      default: "Pending",
-      trim: true,
-    },
-
-    notes: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    deliveredAt: {
-      type: Date,
-      default: null,
-    },
+    status: { type: String, default: "Pending", trim: true },
+    notes: { type: String, default: "", trim: true },
+    deliveredAt: { type: Date, default: null },
   },
   {
     timestamps: true,
