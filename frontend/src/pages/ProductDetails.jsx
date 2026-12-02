@@ -2034,7 +2034,9 @@ function ProductDetails() {
       // Fire the Google Ads conversion only after the cart API succeeds.
       // Keep tracking failures separate from cart failures.
       try {
-        window.trackAddToCartConversion?.();
+        window.trackAddToCartConversion?.(
+          Number(product?.price || 0) * Number(quantity || 1),
+        );
       } catch (trackingError) {
         console.warn("Google Ads Add to Cart tracking failed:", trackingError);
       }

@@ -96,6 +96,31 @@ function OrderSuccess() {
   const amountPaid =
     order.amountPaidNow ?? order.paymentAmount ?? order.amount ?? null;
 
+  // Fire the Purchase conversion once per order (guards against refresh / re-render).
+  useEffect(() => {
+    const transactionId = order._id || order.id || order.orderNumber;
+    const orderValue = Number(
+      order.totalPrice ?? order.total ?? order.paymentAmount ?? order.amount ?? 0,
+    );
+
+    if (!transactionId || !(orderValue > 0)) return;
+
+    const trackedKey = `purchaseTracked_${transactionId}`;
+
+    try {
+      if (sessionStorage.getItem(trackedKey)) return;
+      sessionStorage.setItem(trackedKey, "1");
+    } catch {
+      // sessionStorage unavailable — still track once for this render
+    }
+
+    try {
+      window.trackPurchaseConversion?.(transactionId, orderValue);
+    } catch (trackingError) {
+      console.warn("Purchase tracking failed:", trackingError);
+    }
+  }, [order]);
+
   return (
     <main
       style={{

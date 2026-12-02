@@ -29,16 +29,32 @@
     </script>
     <!-- END GOOGLE TAG MANAGER -->
 
-    <!-- TRACKING HELPERS (send events to GTM) -->
+    <!-- META PIXEL (UnboundClothing Pixel) -->
+    <script>
+      !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+      n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+      n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+      t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+      document,'script','https://connect.facebook.net/en_US/fbevents.js');
+      fbq('init', '1869112777491890');
+      fbq('track', 'PageView');
+    </script>
+    <!-- END META PIXEL -->
+
+    <!-- TRACKING HELPERS (send events to GTM + Meta Pixel) -->
     <script>
       // Called by the React app when a product is added to the cart
       window.trackAddToCartConversion = function (orderValue = 1.0) {
-        const value = Number(orderValue);
+        const parsed = Number(orderValue);
+        const value = Number.isFinite(parsed) ? parsed : 1.0;
         window.dataLayer.push({
           event: "add_to_cart",
-          value: Number.isFinite(value) ? value : 1.0,
+          value: value,
           currency: "INR"
         });
+        if (window.fbq) {
+          window.fbq("track", "AddToCart", { value: value, currency: "INR" });
+        }
       };
 
       // Called by the React app on the order success page
@@ -47,12 +63,21 @@
           console.error("Invalid purchase conversion data");
           return;
         }
+        const value = Number(orderValue);
         window.dataLayer.push({
           event: "purchase",
-          value: Number(orderValue),
+          value: value,
           currency: "INR",
           transaction_id: String(transactionId)
         });
+        if (window.fbq) {
+          window.fbq(
+            "track",
+            "Purchase",
+            { value: value, currency: "INR" },
+            { eventID: String(transactionId) }
+          );
+        }
       };
     </script>
   </head>
@@ -66,6 +91,12 @@
         width="0"
         style="display: none; visibility: hidden"
       ></iframe>
+    </noscript>
+
+    <!-- META PIXEL (noscript) -->
+    <noscript>
+      <img height="1" width="1" style="display:none"
+        src="https://www.facebook.com/tr?id=1869112777491890&ev=PageView&noscript=1" />
     </noscript>
 
     <div id="root"></div>
