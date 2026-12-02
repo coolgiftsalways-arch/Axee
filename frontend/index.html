@@ -57,6 +57,34 @@
         }
       };
 
+      // Catch EVERY successful "add to cart" API call on the site (product page,
+      // category pages, home, best sellers, custom lab) and send AddToCart once.
+      (function () {
+        if (!window.fetch || window.__cartTrackingWrapped) return;
+        window.__cartTrackingWrapped = true;
+        var originalFetch = window.fetch;
+        window.fetch = function (input, init) {
+          var url = typeof input === "string" ? input : (input && input.url) || "";
+          var method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
+          var isCartAdd = method === "POST" && /\/api\/cart\/add(\?|$)/.test(url);
+          var promise = originalFetch.apply(this, arguments);
+          if (!isCartAdd) return promise;
+          return promise.then(function (response) {
+            try {
+              if (response.ok) {
+                var body = {};
+                try { body = JSON.parse((init && init.body) || "{}"); } catch (e) {}
+                var value = Number(body.price || 0) * Number(body.quantity || 1);
+                window.trackAddToCartConversion(value > 0 ? value : 1.0);
+              }
+            } catch (trackingError) {
+              console.warn("Add to Cart tracking failed:", trackingError);
+            }
+            return response;
+          });
+        };
+      })();
+
       // Called by the React app on the order success page
       window.trackPurchaseConversion = function (transactionId, orderValue) {
         if (!transactionId || !Number.isFinite(Number(orderValue))) {

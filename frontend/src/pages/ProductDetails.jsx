@@ -2031,15 +2031,8 @@ function ProductDetails() {
         }),
       );
 
-      // Fire the Google Ads conversion only after the cart API succeeds.
-      // Keep tracking failures separate from cart failures.
-      try {
-        window.trackAddToCartConversion?.(
-          Number(product?.price || 0) * Number(quantity || 1),
-        );
-      } catch (trackingError) {
-        console.warn("Google Ads Add to Cart tracking failed:", trackingError);
-      }
+      // Add to Cart tracking (Google Ads + Meta Pixel) is fired globally in
+      // index.html for every successful /api/cart/add call.
 
       setCartMessage("ADDED TO CART");
 
